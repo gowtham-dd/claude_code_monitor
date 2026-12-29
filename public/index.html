@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Claude Monitor</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#live">Claude Monitor</a>
+  <nav aria-label="Main">
+    <a href="#live">Live</a><a href="#tokens">Tokens</a><a href="#github">GitHub</a><a href="#clickup">ClickUp</a><a href="#activity">Activity</a><a href="#sessions">Sessions</a>
+  </nav>
+  <h1 id="headline" role="status"></h1>
+  <div id="toggles"></div>
+  <span id="link" class="link" role="status"></span>
+</header>
+<div id="notice" class="notice" hidden></div>
+<section id="hud" aria-label="Live">
+  <aside id="left">
+    <section class="panel" id="limits"></section>
+    <section class="panel" id="today"></section>
+    <section class="panel" id="hub"></section>
+  </aside>
+  <div id="middle">
+    <div id="stage">
+      <canvas id="globe" aria-hidden="true"></canvas>
+      <div id="sideL" class="side"></div>
+      <button type="button" id="core" title="Ask Jarvis"><strong>Jarvis</strong><span id="mood"></span></button>
+      <div id="sideR" class="side"></div>
+      <div id="notes"></div>
+    </div>
+    <div id="reply" aria-live="polite"></div>
+  </div>
+  <aside id="right" class="panel"></aside>
+  <form id="composer">
+    <div class="row">
+      <label for="to">To</label><select id="to"></select>
+      <textarea id="say" rows="1" aria-label="Your message"></textarea>
+      <button type="button" id="mic" class="more flat" aria-pressed="false" hidden>Speak</button>
+      <button id="send" class="main-btn">Send</button>
+    </div>
+    <div class="under">
+      <p id="hint" class="sub"></p>
+      <p id="problem" class="bad" role="alert"></p>
+      <div id="micnote" hidden>
+        <span>Your browser may send the sound to its maker, such as Google or Microsoft, to turn it into text.</span>
+        <button type="button" class="linkish" id="micyes">Use the microphone</button><button type="button" class="linkish" id="micno">Cancel</button>
+      </div>
+    </div>
+  </form>
+</section>
+<main id="view" tabindex="-1"></main>
+<aside id="jarvis" aria-label="Jarvis" hidden></aside>
+<div id="asks" aria-live="polite"></div>
+<div id="sheet" hidden></div>
+<div id="tip" class="tip" hidden></div>
+</body>
+</html>
