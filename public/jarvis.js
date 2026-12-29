@@ -2,7 +2,7 @@
 import { h, live, store } from './app.js';
 import { pages } from './fit.js';
 import * as desk from './desk.js';
-import { say, hush, think, summary } from './hud.js';
+import { say, hush, think, summary, update } from './hud.js';
 import { makeTickets } from './tickets.js';
 import { openTicket } from './clickup.js';
 import { pic } from './team.js';
@@ -19,15 +19,16 @@ export function openJarvis() {
   if (!input) build();
   draw(); input.focus();
 }
-export function closeJarvis() { box.hidden = true; document.body.classList.remove('talk'); hush(); document.querySelector('#talk')?.focus(); }
+export function closeJarvis() { if (box.hidden) return; box.hidden = true; document.body.classList.remove('talk'); hush(); document.querySelector('#talk')?.focus(); }
 export const toggleJarvis = () => (box.hidden ? openJarvis() : closeJarvis());
 
 function build() {
   input = h('textarea', { rows: 2, 'aria-label': 'Message to Jarvis', placeholder: 'Ask, or say what to do', maxlength: 8000 });
-  const go = () => { const q = input.value.trim(); if (!q || running) return; input.value = ''; ask(q); };
+  const go = (aloud) => { const q = input.value.trim(); if (!q || running) return; mic?.stop(); input.value = ''; ask(q, aloud === true); };
+  const foot = h('div', { class: 'talk-foot' }), mic = desk.speaker(input, foot, () => go(true)); // a spoken question gets a spoken answer
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   body = h('div', { class: 'talk-body' });
-  box.replaceChildren(h('div', { class: 'nums' }, h('h2', { class: 'comic with-pic' }, pic('iron'), 'Jarvis'), h('span', { class: 'tools' }, h('span', { class: 'turns' }), btn('Close', closeJarvis))), body, h('div', { class: 'talk-in' }, input, h('button', { type: 'button', class: 'main-btn', onclick: go }, 'Send')));
+  box.replaceChildren(h('div', { class: 'nums' }, h('h2', { class: 'comic with-pic' }, pic('iron'), 'Jarvis'), h('span', { class: 'tools' }, h('span', { class: 'turns' }), btn('Close', closeJarvis))), body, h('div', { class: 'talk-in' }, input, h('div', { class: 'talk-btns' }, mic?.btn, h('button', { type: 'button', class: 'main-btn', onclick: go }, 'Send'))), foot);
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeJarvis(); });
 }
 
@@ -36,7 +37,7 @@ function step(x, s, i) {
   const o = x.out[i], kind = s.error || (o && !o.ok) ? 'bad' : o ? 'ok' : x.state === 'wait' ? 'wait' : x.state === 'thinking' ? 'run' : 'bad';
   const text = s.error ?? o?.text;
   return h('div', { class: `step-row ${kind}` }, h('span', { class: 'sign', role: 'img', 'aria-label': SIGN[kind][1] }, SIGN[kind][0]), h('div', null, h('p', null, s.error ? s.error : s.label), !s.error && s.lines?.length > 0 && h('ul', null, s.lines.map((l) => h('li', null, l))), !s.error && text && h('p', { class: kind === 'bad' ? 'bad small' : 'sub small' }, text),
-    o?.ok && (o.open || o.chat || o.undo || o.undone) && h('div', { class: 'tools' }, o.open && !o.undone && btn('Open ticket', () => openTicket(o.open)), o.chat && btn('See the chat', () => { live.pick = o.chat; location.hash = 'live'; }), o.undone ? h('span', { class: 'sub' }, 'Undone') : o.undo && btn('Undo', async (e) => { e.target.disabled = true; e.target.textContent = 'Undoing…'; try { await desk.post('/api/jarvis/undo', { id: o.undo }); o.undone = true; } catch (err) { o.text = err.message; } changed(); draw(); }))));
+    o?.ok && (o.open || o.chat || o.undo || o.undone) && h('div', { class: 'tools' }, o.open && !o.undone && btn('Open ticket', () => openTicket(o.open)), o.chat && btn('See the chat', () => { closeJarvis(); live.pick = o.chat; desk.aim(o.chat, 'Your chat'); if (/^(#live)?$/.test(location.hash)) update(); else location.hash = 'live'; }), o.undone ? h('span', { class: 'sub' }, 'Undone') : o.undo && btn('Undo', async (e) => { e.target.disabled = true; e.target.textContent = 'Undoing…'; try { await desk.post('/api/jarvis/undo', { id: o.undo }); o.undone = true; } catch (err) { o.text = err.message; } changed(); draw(); }))));
 }
 function draw() {
   if (box.hidden) return;

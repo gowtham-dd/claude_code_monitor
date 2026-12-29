@@ -1,26 +1,26 @@
-// The Live screen: globe, chats around it, limits and today on the left, messages on the right.
+// The Live screen: Jarvis in the middle, chats around, limits and today on the left, messages on the right.
 import { h, get, folder, short, num, plural, clock, cap, tick, describe, doing, resetText, store, live, STATES, SUB } from './app.js';
-import { Globe } from './globe.js';
+import { Scene } from './scene.js';
 import { list, pages, openSheet, goTo } from './fit.js';
 import { keepFresh } from './github.js';
 import * as desk from './desk.js';
 import { makeTickets } from './tickets.js';
-import { openJarvis } from './jarvis.js';
+import { openJarvis, closeJarvis } from './jarvis.js';
 import { pic, heroOf, HEROES, drawTeam } from './team.js';
 import { endChat, stopAgent } from './tokens.js';
 
 const $ = (s) => document.querySelector(s);
-const globe = new Globe($('#globe'));
+const scene = new Scene($('#scene'));
 let data = { active: [], recent: [], feed: {} };
 let turn = 0; // which group of chats is shown when there are too many
 
-// ---- the globe's mood
+// ---- what Jarvis says
 let talking = false, thinking = false;
 function mood() {
   const st = (s) => data.active.filter((x) => x.state === s).length;
   const need = st('needs-you'), work = st('working');
-  globe.mode = thinking ? 'thinking' : talking ? 'speaking' : need ? 'needs' : work ? 'working' : 'ready';
-  $('#mood').textContent = thinking ? 'Thinking' : talking ? 'Speaking' : need ? `${need} ${need === 1 ? 'needs' : 'need'} you` : work ? `${work} working` : 'Ready';
+  scene.mode = thinking ? 'thinking' : talking ? 'speaking' : need ? 'needs' : work ? 'working' : 'ready';
+  $('#mood').textContent = thinking ? 'Hmm, let me think…' : talking ? 'Listen up!' : need ? `${plural(need, 'chat')} ${need === 1 ? 'needs' : 'need'} you!` : work ? `${plural(work, 'chat')} hard at work!` : data.active.length ? 'All done. What is next?' : 'All quiet. Ask me!';
 }
 let voiceNow = null;
 /** Speaks with a voice that runs on this PC, so nothing is sent anywhere. */
@@ -36,7 +36,7 @@ export function say(text, force = false) {
 }
 export const hush = () => { window.speechSynthesis?.cancel(); talking = false; mood(); };
 
-// ---- chats around the globe
+// ---- chats around Jarvis
 const was = new Map(); // the hero each chat had, so that a change can be shown
 function node(s) {
   const k = heroOf(s), swap = was.has(s.id) && was.get(s.id) !== k; was.set(s.id, k);
@@ -55,30 +55,31 @@ function place() {
   if (!w || !ht) return;
   const cardW = Math.max(170, Math.min(272, w * 0.29)), inner = w - 2 * cardW;
   stage.style.setProperty('--card', `${cardW}px`);
-  const r = Math.max(60, Math.min(inner * 0.36, ht * 0.35));
-  globe.size(w, ht, r);
-  $('#core').style.top = `${ht / 2 - 8 + r * 1.02}px`;
+  const r = Math.max(60, Math.min(inner * 0.4, ht * 0.37));
+  const y = ht / 2 + 6;
+  scene.size(w, ht, r, y);
+  $('#core').style.top = `${y}px`; stage.style.setProperty('--r', `${r}px`);
   // Keep chats of one project together, in an order that does not jump around.
   const all = [...data.active].sort((a, b) => (a.project ?? '').localeCompare(b.project ?? '') || a.id.localeCompare(b.id));
   const tall = all.some((s) => s.subs.some((a) => a.state === 'running'));
-  const side = Math.max(1, Math.floor((ht - 6) / (tall ? 124 : 92))), room = side * 2;
+  const side = Math.max(1, Math.floor((ht - 6) / (tall ? 132 : 98))), room = side * 2;
   const groups = Math.max(1, Math.ceil(all.length / room));
   turn = Math.min(turn, groups - 1);
   const urgent = all.filter((s) => s.state === 'needs-you'), calm = all.filter((s) => s.state !== 'needs-you');
   const shown = groups > 1 ? [...urgent, ...calm].slice(turn * room, (turn + 1) * room) : all;
   const half = Math.ceil(shown.length / 2);
-  stage.classList.toggle('roomy', half * (tall ? 148 : 112) < ht); // long names get a second line
+  stage.classList.toggle('roomy', half * (tall ? 156 : 122) < ht); // long names get a second line
   $('#sideL').replaceChildren(...shown.slice(half).map(node));
   $('#sideR').replaceChildren(...shown.slice(0, half).map(node));
   if (groups > 1) $('#sideR').append(h('button', { type: 'button', class: 'linkish', 'data-k': 'more', onclick: () => { turn = (turn + 1) % groups; draw(); } }, `Show the other ${all.length - shown.length} chats`));
-  // Curve the two columns around the globe.
+  // Curve the two columns around Jarvis.
   for (const [id, sign] of [['#sideL', -1], ['#sideR', 1]]) {
     const kids = [...$(id).querySelectorAll('.spot')];
     const bend = Math.max(0, Math.min(60, (inner / 2 - r * 1.45) * 0.6));
     for (const k of kids) { const f = kids.length < 2 ? 0 : Math.abs((k.offsetTop + k.offsetHeight / 2) / ht - 0.5) * 2; k.style.transform = `translateX(${-sign * bend * f * f}px)`; }
   }
   const box = stage.getBoundingClientRect();
-  globe.connect(shown.map((s, i) => { const b = stage.querySelector(`[data-s="${s.id}"]`).getBoundingClientRect(); return { id: s.id, state: s.state, color: HEROES[heroOf(s)][1], x: (i < half ? b.left : b.right) - box.left, y: b.top + b.height / 2 - box.top }; }));
+  scene.connect(shown.map((s, i) => { const b = stage.querySelector(`[data-s="${s.id}"]`).getBoundingClientRect(); return { id: s.id, state: s.state, color: HEROES[heroOf(s)][1], x: (i < half ? b.left : b.right) - box.left - stage.clientLeft, y: b.top + b.height / 2 - box.top - stage.clientTop }; }));
 }
 
 function flashes() {
@@ -87,14 +88,15 @@ function flashes() {
   live.seen = seen;
   for (const [s, x] of fresh.slice(-8)) {
     const sub = x.agent ?? s.subs.find((a) => a.tool && a.tool === x.tool)?.id;
-    if (!x.agent && x.kind === 'ask') globe.pulse(s.id, false);
-    else if (!x.agent && (x.kind === 'say' || x.kind === 'question')) globe.pulse(s.id, true);
+    if (!x.agent && x.kind === 'ask') scene.pulse(s.id, false);
+    else if (!x.agent && (x.kind === 'say' || x.kind === 'question')) scene.pulse(s.id, true);
     else if (sub && x.kind !== 'step') { const c = document.querySelector(`[data-a="${CSS.escape(sub)}"]`); c?.classList.add('flash'); }
   }
 }
 
 export function pick(id) {
   live.pick = id;
+  if (id) closeJarvis(); // the messages are behind the Jarvis panel
   goTo('talk', 0);
   const s = data.active.find((x) => x.id === id);
   desk.aim(s?.id, s?.title);
@@ -129,7 +131,7 @@ function drawRight() {
   const act = (url) => desk.post(url, { id: s.id }).catch((e) => desk.tell(e.message));
   const btn = (label, onclick, title) => h('button', { type: 'button', class: 'more flat tiny', title, onclick }, label);
   const l = list('talk', messages(), line, { newest: true, empty: 'Messages between you, Claude and the subagents appear here.' });
-  $('#right').replaceChildren(h('h2', { class: 'two-lines' }, s ? s.title : 'Messages'), ...(s ? [h('div', { class: 'filters' },
+  $('#msgs').replaceChildren(s ? h('h2', { class: 'two-lines' }, s.title) : h('div', { class: 'nums' }, h('h2', null, 'Messages'), btn('New chat', () => desk.newChat(), 'Starts a new Claude chat in one of your projects')), ...(s ? [h('div', { class: 'filters' },
     btn('Show all', () => pick('')), s.mine && s.state !== 'idle' && btn('Stop Claude', () => act('/api/stop')), btn('End chat', () => endChat(s)), ...s.subs.filter((a) => a.state === 'running').slice(0, 2).map((a) => btn(`Stop ${cap(a.type || 'subagent')}`, () => stopAgent(s, a), a.description)), btn('Details', () => { location.hash = `session/${s.id}`; }))] : []), l);
   l.lay();
 }
@@ -193,7 +195,7 @@ export async function summary(which, make = false) {
 addEventListener('sheetclosed', hush);
 
 // ---- asking Jarvis
-/** The globe shows when Jarvis is thinking. */
+/** The picture shows when Jarvis is thinking. */
 export function think(on) { thinking = on; mood(); }
 
 // ---- drawing
@@ -223,7 +225,7 @@ async function updateNow() {
   keepFresh();
   data = await get('/api/live');
   const jump = desk.takePick(data.active);
-  if (jump) live.pick = jump;
+  if (jump) { live.pick = jump; const s = data.active.find((x) => x.id === jump); desk.aim(jump, s?.title); }
   if (live.pick && !data.active.some((s) => s.id === live.pick)) live.pick = '';
   draw(); flashes();
 }

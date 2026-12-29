@@ -30,7 +30,7 @@ import { HotRepos } from './lib/hotrepos.js';
 import { toast as windowsToast } from './lib/toast.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf' };
 const COOKIE = 'claude_monitor';
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const AWAY_MS = 15_000; // a page reload is shorter than this
@@ -479,7 +479,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
 
   let clock20;
   const server = http.createServer(async (req, res) => {
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
@@ -565,7 +565,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
           return;
       }
       const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-      if (!/^[\w-]+\.(html|js|css|svg)$/.test(name) || !fs.existsSync(path.join(HERE, 'public', name))) return end(404, 'Not found');
+      if (!/^[\w-]+\.(html|js|css|svg|ttf)$/.test(name) || !fs.existsSync(path.join(HERE, 'public', name))) return end(404, 'Not found');
       end(200, fs.readFileSync(path.join(HERE, 'public', name)), TYPES[path.extname(name)]);
     } catch (e) {
       if (typeof e.code === 'number' && !res.headersSent) return end(e.code, e.message);

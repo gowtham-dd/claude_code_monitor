@@ -2,7 +2,7 @@
 import { h, get, folder, live } from './app.js';
 import { pages } from './fit.js';
 import { say, hush, drawToday, pick, update, summary } from './hud.js';
-import { ask, toggleJarvis } from './jarvis.js';
+import { closeJarvis, toggleJarvis } from './jarvis.js';
 import { pic } from './team.js';
 import { bell } from './bell.js';
 import { makeTickets } from './tickets.js';
@@ -119,10 +119,10 @@ function drawAsks(d) {
   }
 }
 
-// ---- message box
+// ---- message box: it writes to one Claude chat, or starts a new one. Jarvis has its own panel.
 const form = $('#composer'), text = $('#say'), to = $('#to'), hint = $('#hint'), problem = $('#problem');
 let desk = { warnings: [], asks: [], active: [], projects: [], notes: [], approvals: false };
-let target = { kind: 'jarvis', id: '' }; // or { kind: 'new' | 'chat', id, label }
+let target = null; // { kind: 'new' | 'chat', id, label }
 /** The unusual thing about a chat right now, if any. */
 export const hotCount = () => desk.warnings.filter((w) => w.level === 'alert').length;
 export const warned = (id) => desk.warnings.find((w) => w.session === id && w.level === 'alert')?.title;
@@ -131,40 +131,40 @@ const sent = { pick: null };
 
 const name = (p) => (desk.projects.filter((q) => folder(q) === folder(p)).length > 1 ? p : folder(p));
 function drawTargets() {
-  const open = desk.active.map((s) => [s.id, `${s.title} (${folder(s.project)})`]);
-  const closed = target.kind === 'chat' && !open.some(([id]) => id === target.id) ? [[target.id, target.label ?? 'Closed chat']] : [];
-  const sig = JSON.stringify([desk.projects, open, closed]);
-  if (sig !== listed && document.activeElement !== to) {
-    listed = sig;
-    const group = (label, kind, list) => list.length > 0 && h('optgroup', { label }, list.map(([id, l]) => h('option', { value: `${kind}:${id}` }, l)));
-    to.replaceChildren(h('option', { value: 'jarvis:' }, 'Jarvis (ask or give an order)'), ...[group('New chat in', 'new', desk.projects.map((p) => [p, name(p)])), group('Open chats', 'chat', open), group(target?.starting ? 'Starting' : 'Closed chats', 'chat', closed)].filter(Boolean));
-  }
-  if (target) to.value = `${target.kind}:${target.id}`;
-  if (target?.starting && desk.active.some((x) => x.id === target.id)) target.starting = false;
-  const s = target?.kind === 'chat' && desk.active.find((x) => x.id === target.id);
-  text.placeholder = target.kind === 'jarvis' ? 'Ask Jarvis, or tell it what to do' : 'Tell Claude what to do';
-  if (!told) hint.textContent = target.kind === 'jarvis' ? 'For example: "move SHOP-012 to done" or "start a new chat in my-app to fix the login".'
-    : target.kind === 'new' ? 'Starts a new chat. Claude asks you here before it changes files or runs commands.'
-      : !s ? (target.starting ? 'Claude is starting.' : 'Continues this closed chat. Claude asks you here before it changes files or runs commands.')
-        : s.mine ? (s.state === 'working' ? 'Claude is working. It will read your message when it can.' : 'Adds to this chat.')
-          : 'Open in another window, such as Antigravity. Your message starts a copy with the same history. The original stays as it is.';
+  form.hidden = !target;
+  if (!target) return;
+  const fresh = target.kind === 'new', sig = JSON.stringify(desk.projects);
+  if (sig !== listed && document.activeElement !== to) { listed = sig; to.replaceChildren(...desk.projects.map((p) => h('option', { value: p }, name(p)))); }
+  if (fresh) to.value = target.id;
+  if (target.starting && desk.active.some((x) => x.id === target.id)) target.starting = false;
+  const s = !fresh && desk.active.find((x) => x.id === target.id);
+  // The name is needed only when it is not the chat shown above.
+  $('#sendto').hidden = !fresh && live.pick === target.id; to.hidden = !fresh;
+  $('#sendto strong').textContent = fresh ? 'New chat in' : s?.title ?? target.label ?? 'Closed chat';
+  hint.textContent = hint.title = fresh ? 'Claude asks you here before it changes files or runs commands.'
+    : !s ? (target.starting ? 'Claude is starting.' : 'Continues this closed chat. Claude asks you here before it changes files or runs commands.')
+      : s.mine ? (s.state === 'working' ? 'Claude is working. It will read your message when it can.' : 'Adds to this chat.')
+        : 'Open in another window. Your message starts a copy, and the original stays as it is.';
 }
 let told = 0;
-/** A short message under the box. */
+/** A short message at the bottom of any page. */
 export function tell(msg, bad = true) {
-  clearTimeout(told); told = 0;
-  problem.textContent = bad ? msg : '';
-  if (!bad) { hint.textContent = msg; told = setTimeout(() => { told = 0; drawTargets(); }, 12_000); }
+  const box = $('#told'); clearTimeout(told);
+  box.textContent = msg; box.hidden = !msg; box.className = bad ? 'bad' : '';
+  told = setTimeout(() => { box.hidden = true; }, 12_000);
 }
-export function aim(id, label) { target = id ? { kind: 'chat', id, label } : { kind: 'jarvis', id: '' }; drawTargets(); }
+/** Starts the message box for a new chat. */
+export function newChat() { target = { kind: 'new', id: desk.projects[0] ?? '' }; problem.textContent = ''; drawTargets(); text.focus(); }
+export function aim(id, label) { if (target?.id !== id) problem.textContent = ''; target = id ? { kind: 'chat', id, label } : null; drawTargets(); }
 /** Shows a chat that was just started somewhere else. */
-export async function follow(id, note = '') { target = { kind: 'chat', id, label: 'Your chat', starting: true }; sent.pick = id; if (!/^(#live)?$/.test(location.hash)) location.hash = 'live'; await refresh(); await update(); if (note) tell(note); }
+export async function follow(id, note = '') { target = { kind: 'chat', id, label: 'Your chat', starting: true }; sent.pick = id; closeJarvis(); if (!/^(#live)?$/.test(location.hash)) location.hash = 'live'; await refresh(); await update(); if (note) tell(note); }
 /** Opens the message box for a chat from another page. */
-export function continueChat(id, label) { aim(id, label); location.hash = 'live'; setTimeout(() => text.focus(), 300); }
+export function continueChat(id, label) { closeJarvis(); live.pick = ''; aim(id, label); location.hash = 'live'; setTimeout(() => text.focus(), 300); }
 export const takePick = (active) => { const id = sent.pick; if (id && active.some((s) => s.id === id)) { sent.pick = null; return id; } return null; };
 
-to.addEventListener('change', () => { const i = to.value.indexOf(':'); target = { kind: to.value.slice(0, i), id: to.value.slice(i + 1), label: to.selectedOptions[0]?.textContent }; problem.textContent = ''; drawTargets(); });
-const grow = () => { text.style.height = 'auto'; text.style.height = `${Math.min(84, text.scrollHeight + 2)}px`; };
+to.addEventListener('change', () => { target = { kind: 'new', id: to.value }; drawTargets(); });
+$('#nosend').addEventListener('click', () => aim(live.pick));
+const grow = () => { text.style.height = 'auto'; text.style.height = `${Math.min(120, text.scrollHeight + 2)}px`; };
 text.addEventListener('input', () => { grow(); store.set('draft', text.value); });
 text.value = store.get('draft') ?? '';
 text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
@@ -172,9 +172,8 @@ let sending = false;
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (sending || !text.value.trim() || !target) return;
-  if (listening) { const r = listening; listening = null; r.stop(); }
+  mic?.stop();
   problem.textContent = '';
-  if (target.kind === 'jarvis') { const q = text.value.trim(), aloud = spokenNow; spokenNow = false; text.value = ''; store.set('draft', ''); grow(); ask(q, aloud); return; }
   sending = true; $('#send').disabled = true;
   try {
     const r = await post('/api/task', { text: text.value, ...(target.kind === 'new' ? { project: target.id } : { session: target.id }) });
@@ -188,30 +187,27 @@ form.addEventListener('submit', async (e) => {
 
 // ---- speaking instead of typing
 const Speech = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-let listening = null;
-let spokenNow = false; // a spoken question gets a spoken answer
-const mic = $('#mic');
-mic.hidden = !Speech;
-function listen() {
-  const r = new Speech();
-  r.lang = navigator.language?.startsWith('en') ? navigator.language : 'en-IN'; r.continuous = target.kind !== 'jarvis'; r.interimResults = true;
-  const before = text.value ? `${text.value.trimEnd()} ` : '';
-  r.onresult = (e) => { text.value = before + [...e.results].map((x) => x[0].transcript).join(''); grow(); };
-  r.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') problem.textContent = e.error === 'not-allowed' ? 'The browser is blocking the microphone for this page.' : 'Listening did not work. Please type instead.'; };
-  const quick = target.kind === 'jarvis';
-  r.onend = () => { if (quick && listening === r && text.value.trim() && text.value !== before) { spokenNow = true; setTimeout(() => form.requestSubmit()); }
-    listening = null; mic.textContent = 'Speak'; mic.setAttribute('aria-pressed', 'false'); };
-  problem.textContent = ''; hush();
-  listening = r; mic.textContent = 'Stop listening'; mic.setAttribute('aria-pressed', 'true');
-  r.start();
+/** A Speak button for a text box. done: called when you stop talking, for a box that sends by itself. */
+export function speaker(input, place, done = null) {
+  if (!Speech) return null;
+  let on = null;
+  const wrong = h('p', { class: 'bad', role: 'alert', hidden: true }), fail = (t) => { wrong.textContent = t; wrong.hidden = !t; };
+  const btn = h('button', { type: 'button', class: 'more flat', 'aria-pressed': 'false', onclick: () => { if (on) on.stop(); else if (store.get('mic') === 'ok') listen(); else note.hidden = false; } }, 'Speak');
+  const note = h('div', { class: 'micnote', hidden: true }, h('span', null, 'Your browser may send the sound to its maker, such as Google or Microsoft, to turn it into text.'),
+    h('button', { type: 'button', class: 'linkish', onclick: () => { store.set('mic', 'ok'); note.hidden = true; listen(); } }, 'Use the microphone'), h('button', { type: 'button', class: 'linkish', onclick: () => { note.hidden = true; } }, 'Cancel'));
+  function listen() {
+    const r = new Speech(), before = input.value ? `${input.value.trimEnd()} ` : '';
+    r.lang = navigator.language?.startsWith('en') ? navigator.language : 'en-IN'; r.continuous = !done; r.interimResults = true;
+    r.onresult = (e) => { if (on !== r) return; input.value = before + [...e.results].map((x) => x[0].transcript).join(''); input.dispatchEvent(new Event('input')); };
+    r.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') fail(e.error === 'not-allowed' ? 'The browser is blocking the microphone for this page.' : 'Listening did not work. Please type instead.'); };
+    r.onend = () => { const mine = on === r; if (mine) on = null; btn.textContent = 'Speak'; btn.setAttribute('aria-pressed', 'false'); if (mine && done && input.value.trim() && input.value !== before) done(); };
+    fail(''); hush(); on = r; btn.textContent = 'Stop'; btn.setAttribute('aria-pressed', 'true'); r.start();
+  }
+  place.append(note, wrong);
+  return { btn, stop() { const r = on; on = null; r?.stop(); } };
 }
-mic.addEventListener('click', () => {
-  if (listening) return listening.stop();
-  if (store.get('mic') === 'ok') return listen();
-  $('#micnote').hidden = false; hint.hidden = true;
-});
-$('#micyes').addEventListener('click', () => { store.set('mic', 'ok'); $('#micnote').hidden = true; hint.hidden = false; listen(); });
-$('#micno').addEventListener('click', () => { $('#micnote').hidden = true; hint.hidden = false; });
+const mic = speaker(text, form);
+if (mic) $('#send').before(mic.btn);
 
 // ---- desktop alerts and voice
 const has = 'Notification' in window;

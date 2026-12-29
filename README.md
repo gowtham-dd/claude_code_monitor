@@ -12,7 +12,7 @@ You need Node.js 24 or newer, and Claude Code installed and signed in. There is 
 
 ## Pages
 
-- **Live:** one screen with a globe in the center and your open chats around it. Lines join each chat to the globe, and dots move along them when messages pass. Your limits and today's work are on the left, messages on the right. Select a chat to see only its messages.
+- **Live:** one screen with Jarvis in the center and your open chats around it. Lines join each chat to Jarvis, and a star moves along them when a message passes. Your limits and today's work are on the left, messages on the right. Select a chat to see only its messages.
 - **Tokens:** which chats use the most and why, warnings, and buttons to stop, end or remove a chat.
 - **GitHub:** your contributions, and what is happening in which repo.
 - **Activity:** tokens Claude wrote by day, model, project and session.
@@ -96,7 +96,7 @@ It uses the GitHub CLI (`gh`) and the account signed in there. To change the acc
 
 ## Jarvis
 
-Press **Jarvis** at the top of any page, or leave **To** on **Jarvis** on the Live page. Ask a question, or say what to do:
+Press **Jarvis** at the top of any page, or the picture of Jarvis on the Live page. Ask a question, or say what to do:
 
 - "Move SHOP-012 to done", "add a ticket for Website with sub tickets design and testing, high priority", "assign it to Ann too", "move it to the Marketing project", "delete that ticket"
 - "Start a new chat in my-app to fix the login page", "tell the shop chat to run the tests", "end the accounting chat", "remove it"
@@ -137,20 +137,20 @@ Select a ticket to see who it is assigned to, who created it, its sub tickets, c
 
 ## Talk to Claude
 
-Choose a project or chat in **To**, type, and press Enter.
+Select a chat on the Live page. Write in the box under its messages and press Enter.
 
-- **A project** starts a new chat in that folder.
+- **New chat**, above the messages, starts one in the project folder you choose.
 - **A chat you started here** gets your message directly. Select it on the map for **Stop Claude** and **Close chat**.
 - **A chat open in another window**, such as Antigravity, is copied. Your message goes to the copy, because two programs writing to one chat can lose messages.
 - **A closed chat** continues where it stopped. Open it from Sessions and press **Send a message to this chat**.
 
 Chats started here ask you before they change files or run commands. They use your Claude limits like any other chat. If you turn the monitor off, they stop, and you can continue them later.
 
-**Speak** turns speech into text. Your browser may send the sound to its maker to do this, so it asks you first.
+**Speak**, here and in the Jarvis panel, turns speech into text. Your browser may send the sound to its maker to do this, so it asks you first.
 
 ## Approve here
 
-Permissions, questions and plans appear over the globe, one at a time. **Decide later** puts them aside. Read the command or file, then choose. "Don't ask again" choices last only for that chat.
+Permissions, questions and plans appear over the Live screen, one at a time. **Decide later** puts them aside. Read the command or file, then choose. "Don't ask again" choices last only for that chat.
 
 Chats started here always ask here. For chats in other windows, switch on **Approve here**. You can answer in either place, and the first answer counts. If no monitor page is open, those chats ask only in their own window.
 
@@ -189,4 +189,4 @@ Claude Code's file format is not a published standard and can change with an upd
 
 Set these before starting, if needed: `PORT` (default 4830), `CLAUDE_CONFIG_DIR` (default `.claude` in your user folder), `MONITOR_DATA` (default `data`), `CLAUDE_PATH` (full path of `claude.exe`, if it is not found).
 
-Run the tests with `npm test`. The globe's map comes from Natural Earth, which is in the public domain.
+Run the tests with `npm test`. The license of the fonts is in `public/fonts-license.txt`.
