@@ -82,7 +82,7 @@ test('a chat from the page: ask, allow, more messages, stop, close', async () =>
     await x.post('/api/close', { id });
     const old = x.app.tasks.map.get(id);
     fs.writeFileSync(path.join(x.claude, "projects", "demo", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: "z", timestamp: new Date().toISOString(), sessionId: id, cwd: x.work, message: { role: "user", content: "hi" } })}\n`);
-    await until(async () => JSON.parse((await x.call("GET", "/api/sessions", undefined, { cookie: x.cookie })).body).some((s) => s.id === id), "saved");
+    await until(async () => JSON.parse((await x.call("GET", "/api/sessions", undefined, { cookie: x.cookie })).body).rows.some((s) => s.id === id), "saved");
     await x.post('/api/task', { session: id, text: 'again' }); // straight after closing
     await until(async () => (await x.desk()).asks.length, 'continued');
     assert.notEqual(x.app.tasks.map.get(id), old); assert.ok(old.child.exitCode !== null);

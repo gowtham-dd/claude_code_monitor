@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ClickUp, pickStatus } from '../lib/clickup.js';
 import { Jarvis } from '../lib/jarvis.js';
 import { createServer } from '../server.js';
+import { pretend } from './fake-clickup.mjs';
 
 const dirs = []; after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cclk-')); dirs.push(d); fs.writeFileSync(path.join(d, 'clickup-key'), 'pk_test\n'); return d; };
@@ -52,7 +53,7 @@ test('suggestions: only real lists, tags and open tickets survive', async () => 
   j.run = async (o) => { asked = o.prompt; return { structured_output: { tickets: [{ work: 2, list: -1, under: 0, tags: [] }, { work: 0, list: 0, under: -1, tags: ['ai', 'nope'] }, { work: 1, list: 99, under: 5, tags: ['ai'] }] } }; };
   const line = (title) => ({ title, text: 'more words' }), work = (name, waiting = []) => ({ name, folder: 'f', done: [line('Did it')], waiting });
   const t = await j.tickets({ work: [work('A'), work('B', [line('Check it')]), work('C'), work('D')] }, p);
-  assert.deepEqual(t.map((x) => [x.title, x.list, x.under, x.tags, x.status]), [['A', 'l1', null, ['ai'], 'done'], ['B', null, null, [], 'doing'], ['C', 'l1', 'o1', [], 'done'], ['D', null, null, [], 'done']]);
+  assert.deepEqual(t.map((x) => [x.title, x.list, x.under, x.tags, x.status]), [['A', 'l1', null, ['ai'], 'doing'], ['B', null, null, [], 'doing'], ['C', 'l1', 'o1', [], p.mine[0].status], ['D', null, null, [], 'doing']]);
   assert.deepEqual(t[1].subs, [{ text: 'Did it', done: true }, { text: 'Check it', done: false }]); assert.ok(!asked.includes('pk_test'));
 });
 
@@ -66,4 +67,36 @@ test('the page: a draft creates nothing, only the upload does', async () => {
     assert.equal((await post('/api/tickets/send', { day: 'today', tickets: [ticket()] }, { origin: 'https://evil.example' })).status, 403); assert.equal(f.made.length, 0);
     assert.equal((await (await post('/api/tickets/send', { day: 'today', tickets: [ticket()] })).json()).results[0].ok, true); assert.equal(f.made.length, 3);
   } finally { await app.stop(); }
+});
+
+// One lasting ticket for each product, and the days' work under it.
+const T = (id, name, status, parent = null, o = {}) => ({ id, name, parent, list: { id: 'l1', name: 'Backend' }, folder: { name: 'App' }, space: { id: 's1' }, status: { status, type: status === 'done' ? 'done' : status === 'todo' ? 'open' : 'custom' }, assignees: parent ? [] : [{ id: 7, username: 'Me' }], tags: [], date_created: '5', date_updated: String(Date.now()), ...o });
+const TREE = () => [T('m1', 'Shop', 'in progress'), T('m2', 'Reports', 'done'), T('m3', 'BUG-7 wrong total', 'todo'), T('s1', 'Order emails: sorts them', 'in progress', 'm1'), T('s2', 'Search', 'done', 'm1')];
+const L = (title) => ({ title, text: 'words' }), W = (name, done, waiting = []) => ({ name, folder: 'f', done: done.map(L), waiting: waiting.map(L) });
+async function suggest(work, rows, o = {}) {
+  const f = pretend(TREE()), c = new ClickUp({ dataDir: tmp(), fetcher: f.fetcher }), p = await c.places(), homes = c.homes(p.mine), there = {}; for (const t of homes) there[t.id] = await c.subsOf(t.id);
+  const j = new Jarvis({ cwd: '.' }); let asked; j.run = async (x) => { asked = x.prompt; return { structured_output: { tickets: rows(homes) } }; };
+  return { c, f, homes, asked: () => asked, t: await c.check(await j.tickets({ work }, p, { homes, there, ...o })) };
+}
+
+test('the day goes under the lasting ticket of the product, never into a second one', async () => {
+  const { t, asked, homes, f } = await suggest([W('Shop App – Checkout', ['Checkout', 'Order emails', 'Mail rules']), W('Shop – Search', ['Search', 'Checkout']), W('Reports Tool – Export', ['Excel']), W('New Thing – Start', ['Setup'])],
+    () => [{ work: 0, list: -1, under: -1, same: [{ line: 2, sub: 0 }], tags: [] }, { work: 1, list: -1, under: 0, same: [{ line: 1, sub: 99 }], tags: [] }, { work: 2, list: 0, under: 2, same: [], tags: [] }, { work: 3, list: 0, under: -1, same: [], tags: ['ai'] }], { since: 10 });
+  assert.deepEqual(homes.map((x) => x.id), ['m1', 'm3', 'm2']); assert.match(asked(), /sub 0: Order emails/); assert.ok(!/sub \d+: Search/.test(asked()));
+  assert.deepEqual(t.map((x) => [x.title, x.under, x.status]), [['Shop App', 'm1', 'in progress'], ['Reports Tool', 'm2', 'in progress'], ['New Thing', null, 'in progress']]);
+  // Both pieces of Shop are one entry, a line that is there already is linked, and the same line does not come twice.
+  assert.deepEqual(t[0].subs.map((s) => [s.text, s.sub ?? null]), [['Checkout', null], ['Order emails', 's1'], ['Mail rules', 's1'], ['Search', null]]); assert.equal(f.writes.length, 0);
+});
+
+test('where you put a product before is used again, but an open ticket wins over a finished one', async () => {
+  const row = (under) => () => [{ work: 0, list: 0, under, same: [], tags: [] }], under = async (n, r, chosen) => (await suggest([W(n, ['x'])], row(r), { chosen })).t[0].under;
+  assert.equal(await under('Total fixer – a', 0, { 'total fixer': 'm3' }), 'm3'); assert.equal(await under('Total fixer – a', 0, { 'total fixer': 'm2' }), 'm1'); assert.equal(await under('Total fixer – a', -1, { 'total fixer': 'm2' }), 'm2'); assert.equal(await under('Total fixer – a', -1, { 'total fixer': 'gone' }), null);
+});
+
+test('upload: new lines, changed statuses and the main ticket, in that order, and only what was sent', async () => {
+  const f = pretend(TREE()), c = new ClickUp({ dataDir: tmp(), fetcher: f.fetcher }); await c.places(); const t = (o) => ticket({ under: 'm1', status: 'in progress', subs: [], ...o });
+  await assert.rejects(c.send('D', [t({})]), /nothing to change/); await assert.rejects(c.send('D', [t({ moves: [{ id: 'm3', status: 'done' }] })]), /not there any more/); await assert.rejects(c.send('D', [t({ moves: [{ id: 's1', status: 'nope' }] })]), /status/); assert.equal(f.writes.length, 0); assert.equal(c.sending, false);
+  const [r] = await c.send('D', [t({ status: 'done', subs: [{ text: 'New one', status: 'done' }], moves: [{ id: 's1', status: 'done' }] })]);
+  assert.deepEqual([r.ok, r.id], [true, 'm1']); assert.deepEqual(f.writes.map(([m, p, b]) => [m, p, b.name ?? '', b.status, b.parent ?? '']), [['POST', '/list/l1/task', 'New one', 'done', 'm1'], ['PUT', '/task/s1', '', 'done', ''], ['PUT', '/task/m1', '', 'done', '']]);
+  assert.equal(c.sentOn('D').length, r.url ? 1 : 0); assert.equal((await c.subsOf('m1')).find((s) => s.id === 's1').open, false);
 });

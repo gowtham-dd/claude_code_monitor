@@ -1,9 +1,11 @@
 // The part of the page that talks back: messages to Claude, permissions and alerts.
 import { h, get, folder, live } from './app.js';
 import { pages } from './fit.js';
-import { say, hush, drawToday, pick, update } from './hud.js';
+import { say, hush, drawToday, pick, update, summary } from './hud.js';
 import { ask, toggleJarvis } from './jarvis.js';
 import { pic } from './team.js';
+import { bell } from './bell.js';
+import { makeTickets } from './tickets.js';
 
 const $ = (s) => document.querySelector(s);
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
@@ -271,16 +273,26 @@ function drawToggles() {
   const n = $('#asks').children.length;
   const hot = desk.warnings.filter((w) => w.level === 'alert').length;
   $('#toggles').replaceChildren(...[hot > 0 && h('a', { class: 'main-btn tiny hotlink', href: '#tokens' }, `${hot} token ${hot === 1 ? 'alert' : 'alerts'}`), later && n > 0 && h('button', { type: 'button', class: 'main-btn tiny amber', onclick: () => { later = false; showNext(); } }, `${n} waiting for you`),
+    desk.evening?.waiting && h('button', { type: 'button', class: 'main-btn tiny amber', onclick: async () => { const w = desk.evening.waiting; await (w.tickets ? makeTickets(w.day) : summary(w.day)); refresh(); } }, desk.evening.waiting.state === 'ready' ? 'Draft ready' : 'Draft failed'),
     flip('Approve here', desk.approvals, 'Lets you answer permission requests from chats in other windows, such as Antigravity', async () => { await post('/api/approvals', { on: !desk.approvals }); await refresh(); }),
     flip('Alerts', alerts.on, 'Shows a Windows pop-up when Claude finishes, gets stuck, needs you or uses tokens in an unusual way', () => alerts.toggle()),
-    flip('Voice', live.voice, 'Jarvis speaks its answers, and tells you when a chat finishes or needs you', () => { live.voice = !live.voice; store.set('voice', live.voice ? 'on' : 'off'); if (live.voice) say('Voice is on.'); else hush(); }), h('button', { type: 'button', class: 'main-btn tiny', id: 'talk', title: 'Ask Jarvis, or tell it what to do', onclick: () => toggleJarvis() }, 'Jarvis'), h('button', { type: 'button', class: 'more flat tiny', title: 'Turns Claude Monitor off', onclick: async () => (await import('./tokens.js')).turnOff() }, 'Turn off')].filter(Boolean));
+    flip('Voice', live.voice, 'Jarvis speaks its answers, and tells you when a chat finishes or needs you', () => { live.voice = !live.voice; store.set('voice', live.voice ? 'on' : 'off'); if (live.voice) say('Voice is on.'); else hush(); }), h('button', { type: 'button', class: 'main-btn tiny', id: 'talk', title: 'Ask Jarvis, or tell it what to do', onclick: () => toggleJarvis() }, 'Jarvis'), h('button', { type: 'button', class: 'more flat tiny', title: 'Turns Claude Monitor off', onclick: async () => (await import('./tokens.js')).turnOff() }, 'Turn off'), bell(desk.news ?? 0)].filter(Boolean));
 }
 export async function refresh() {
   const d = await get('/api/desk').catch(() => null);
   if (!d) return;
+  const was = JSON.stringify(desk.evening);
   desk = d;
+  morning(was !== JSON.stringify(d.evening)).catch(() => {});
   drawAsks(d); drawTargets(); drawNotes(); drawToggles(); drawToday(d.day); announce(d.active); warnAll(d.warnings);
 }
+/** Shows the plan once a day when you first look at the page, and keeps an open plan up to date. */
+async function morning(news) {
+  const sheet = $('#sheet'), busy = !sheet.hidden || desk.asks.length || (document.activeElement?.matches('input,textarea,select') && document.activeElement.value);
+  if (!(desk.plan && !busy && document.visibilityState === 'visible') && !(news && sheet.querySelector('.day-plan'))) return;
+  await (await import('./plan.js')).openPlan();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 let soon;
 export function changed() { soon ??= setTimeout(() => { soon = null; refresh(); }, 250); }
 setInterval(refresh, 30_000); // "stuck" depends on the clock, not on new data

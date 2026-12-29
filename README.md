@@ -6,7 +6,7 @@ A small dashboard for Claude Code on this PC: how much of your subscription limi
 
 Double-click `start.cmd`. Your browser opens the dashboard. The monitor runs in the background without a window. To stop it, press **Turn off** at the top of the page.
 
-It can also start by itself when you sign in to Windows, through a shortcut named Claude Monitor in your Startup folder. It then runs without opening the browser. To switch that off, open Windows Settings, Apps, Startup. If you move this folder, the shortcut must be made again.
+It can also start by itself when you sign in to Windows, through a shortcut named Claude Monitor in your Startup folder. It then opens the browser once a day, with your plan for the day. To switch that off, open Windows Settings, Apps, Startup. If you move this folder, the shortcut must be made again.
 
 You need Node.js 24 or newer, and Claude Code installed and signed in. There is nothing else to install. After the first time you can also bookmark `http://127.0.0.1:4830`.
 
@@ -16,7 +16,7 @@ You need Node.js 24 or newer, and Claude Code installed and signed in. There is 
 - **Tokens:** which chats use the most and why, warnings, and buttons to stop, end or remove a chat.
 - **GitHub:** your contributions, and what is happening in which repo.
 - **Activity:** tokens Claude wrote by day, model, project and session.
-- **Sessions:** every saved session. Open one to see its messages, errors, slow steps, subagents and timeline.
+- **Sessions:** every saved chat, sorted by project, with a search. Open one to see its messages, errors, slow steps, subagents and timeline.
 
 Nothing scrolls. Long lists and texts have Next and Previous buttons. Only a phone or a very small window scrolls.
 
@@ -37,6 +37,39 @@ Warnings are worked out on this PC and use no tokens. The monitor never stops a 
 - **End** closes the chat, also in Antigravity or a terminal. It happens at once, so a file being changed at that moment can be left half done. The chat is saved and can be continued. Programs it started keep running.
 - **Remove** ends the chat if it is open and takes it out of Claude Code's history. Nothing is deleted. Its files move to `.claude/removed-by-claude-monitor`, and **Restore** under **Removed** puts them back.
 - **Stop agent** stops one subagent, in chats started from this page. In other windows Claude Code does not allow this from outside, so you can only end the whole chat.
+
+## Sessions
+
+Chats are grouped by project. If you open Claude in a folder that holds many projects, the monitor looks at which project the chat worked in most. **Edit** changes a chat's name or project, or puts it in a group of your own.
+
+- **Search** looks in titles, your messages and Claude's replies, for example "where did we fix the login". The first search takes some seconds. It uses no tokens. Text that looks like a key or token is hidden in the results.
+- **Pin** keeps a chat at the top. **Finish** hides it under **Finished**. It comes back by itself when it is used again.
+- **Continue** opens the message box for that chat.
+
+Pins, names and groups are kept in `data/chats.json`. Claude's own files are not changed.
+
+## Plan for today
+
+The first time you look at the monitor each day, from 5 in the morning, it shows what was done on your last working day, what is still open, and today's ClickUp tickets: late and due ones first, then those in work. Press **Day plan** on the Live page to see it again.
+
+If no monitor page is open when the PC starts or wakes up, the browser opens once with the plan. Untick **Show this plan every morning** to stop both. The plan itself uses no tokens.
+
+## Evening draft
+
+Every evening at 21:00 the daily summary and its ClickUp tickets are prepared, and Windows shows an alert, also when no monitor page is open. The alert carries the name Windows PowerShell, because the monitor is not an installed app. Press **Draft ready** at the top of the page to check the tickets. **Nothing is uploaded until you press Upload.**
+
+Change the time or switch it off at the bottom of the plan. If the PC was off at that time, the draft is made at the next start. Days without chats, and days whose tickets you already uploaded, are skipped. If it does not work, it tries again twice, 10 minutes apart.
+
+## Notes (the bell)
+
+The bell at the top shows short notes, with a number when something is new:
+
+- **Free reset:** if Anthropic has announced free limit resets, who gets them, the last day, and how to use one. The monitor cannot see if your account has one left. **Check my account** opens the Claude page that shows it.
+- **Offers**, such as 2x usage: until when, and how to use them.
+- **Your limits:** when a limit was refilled early or is full again, or when much of the week is unused shortly before it resets.
+- **New features** of Claude Code, and how to use them.
+
+It looks every 6 hours. A new offer also gives a Windows alert. Times are in your PC's time zone. Claude writes the notes from Anthropic's pages and can make mistakes, so open **Read the rules** before you count on an offer.
 
 ## GitHub
 
@@ -60,15 +93,22 @@ It cannot approve or answer Claude's permission requests. Those need your own pr
 
 ## Daily summary
 
-Press **Daily summary** for a work update of today or yesterday: one main ticket per project, with numbered sub tickets, and what is waiting for you. Claude writes it from your chats, so it can miss or mix up details. It is kept until you close the monitor.
+Press **Daily summary** for a work update of today or yesterday: one main ticket per project, with numbered sub tickets, and what is waiting for you. Claude writes it from your chats, so it can miss or mix up details. Summaries and ticket drafts of the last 45 days with one are kept in `data/days.json`.
 
 ### ClickUp tickets
 
-Press **Make ClickUp tickets** in the summary. Each main ticket of the summary becomes a ticket and its sub headings become subtasks, without the longer text. Claude suggests the project and tags. They are assigned to you. Change anything you like and untick what you don't want. Nothing is sent to ClickUp until you press **Upload**. After that, your team can see the tickets.
+Press **Draft ready**, or **Make ClickUp tickets** in the summary. Each product keeps one lasting ticket, and the work of each day goes under it as sub tickets:
 
-If a ticket fails halfway, press upload again and it goes on where it stopped. Every status you can choose is one the project really has in ClickUp. Lists that are not for work, such as sales leads, are refused. Your ClickUp key is in `data/clickup-key`. Anyone with that key can use ClickUp as you. To change it, replace the text in that file. The list names, tags and titles of your own tickets are sent to Claude with the summary, but never the key.
+- On the left are the tickets. On the right are today's **new sub tickets**, and the open ones that are **already in this ticket**. Untick what you don't want, and set any status here.
+- Work that continues a sub ticket which is already there changes the status of that one, instead of making a second one. It is marked in yellow. Press **Add as new** if you want a separate one.
+- If a ticket is in the wrong place, choose another one under **Goes into**. After the upload, the monitor remembers it for the next days.
+- A new ticket is made only if none of your tickets is about that product. If its ticket is finished, it goes back to work.
 
-Each question, summary or ticket draft is a short run of Claude's smallest model and uses a little of your Claude limit. Nothing runs until you ask.
+New tickets are assigned to you. Nothing is sent to ClickUp until you press **Upload**. After that, your team can see the tickets.
+
+If a ticket fails halfway, press upload again and it goes on where it stopped. Every status you can choose is one the project really has in ClickUp. Lists that are not for work, such as sales leads, are refused. Your ClickUp key is in `data/clickup-key`. Anyone with that key can use ClickUp as you. To change it, replace the text in that file. The list names, tags, and titles of your own tickets and their sub tickets are sent to Claude with the summary, but never the key.
+
+Each question, summary or ticket draft is a short run of Claude's smallest model and uses a little of your Claude limit. Apart from the evening draft and the bell, nothing runs until you ask. The bell uses Claude only when there is news, at most 4 times a day.
 
 ## ClickUp page
 
@@ -99,7 +139,7 @@ Chats started here always ask here. For chats in other windows, switch on **Appr
 
 ## Alerts
 
-Switch on **Alerts** and allow notifications in the browser. A pop-up appears when Claude finishes, gets stuck, needs you or uses tokens in an unusual way, if you are looking at something else. Keep the monitor open in a browser tab.
+Switch on **Alerts** and allow notifications in the browser. A pop-up appears when Claude finishes, gets stuck, needs you or uses tokens in an unusual way, if you are looking at something else. Keep the monitor open in a browser tab. The evening draft has its own Windows alert and does not need this switch.
 
 ## Where the numbers come from
 
@@ -110,9 +150,10 @@ Switch on **Alerts** and allow notifications in the browser. A pop-up appears wh
 
 - Watching never changes your Claude files and adds no delay to Claude's steps. The only setting it can change is the **Approve here** entry. Chat files are moved only when you press **Remove** or **Restore**. Chats you start here are saved by Claude Code like any other chat.
 - `data/monitor.db` holds numbers, times, tool names, folder and branch names, pull request links, and session and subagent titles. It does not hold your messages, Claude's replies, commands or code.
-- The Live page shows your conversations. Messages and step descriptions are read from Claude's files when needed, kept only in memory and never stored by this tool. Keep this in mind when you share your screen.
+- The Live page shows your conversations. Messages and step descriptions are read from Claude's files when needed, kept only in memory and never stored by this tool. The same goes for the search in old chats. Only the daily summaries are saved, in `data/days.json`. Keep this in mind when you share your screen.
 - Jarvis and the daily summary send parts of your chats to Claude, with the same account Claude Code uses. They are not saved as chats.
 - GitHub is only read, never changed. The monitor never sees your GitHub sign-in, and keeps what it reads only in memory. If you ask Jarvis about repos, repo names, commit titles and team members' GitHub names are sent to Claude with your question.
+- For the bell, the monitor reads Anthropic's public help pages (support.claude.com) and the Claude Code change list on GitHub. It sends nothing about you. The notes are saved in `data/news.json`.
 - Voice is off until you turn it on, and uses only voices installed on this PC.
 - It never sees your Claude login. The page only opens on this PC and needs the private key in `data/token`. Anyone with that key can give Claude tasks on this PC, so keep it and the start link private.
 

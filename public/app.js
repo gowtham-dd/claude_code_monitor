@@ -1,6 +1,6 @@
 import { list, goTo } from './fit.js';
 import { githubPage } from './github.js';
-import { heading, hammer, portal, pic, PAGE } from './team.js';
+import { heading, hammer, pic, PAGE } from './team.js';
 
 const $ = (s) => document.querySelector(s);
 const view = $('#view'), tip = $('#tip');
@@ -156,9 +156,6 @@ export function doing(s) {
   return s.state === 'other' ? `Status: ${s.raw}` : 'Thinking or writing';
 }
 
-const sessionTable = (rows) => tableList('sessions', ['Session', 'Last active', '#Steps', '#Errors', '#Tokens written'], rows, (s) => [
-  [link(s), h('div', { class: 'sub' }, folder(s.project))], when(s.last_ts), num(s.tools), s.errors ? h('span', { class: 'bad' }, num(s.errors)) : '0', short(s.written)], { empty: 'No session matches that search.' });
-
 // ---- small views inside a page, one at a time so that nothing scrolls
 const views = {};
 function tabs(name, items) {
@@ -215,22 +212,6 @@ async function activityPage() {
   ];
 }
 
-// ---- Sessions
-let search = '';
-async function sessionsPage() {
-  const all = await get('/api/sessions');
-  const box = h('section', { class: 'card grow' });
-  const fill = () => {
-    const f = search.trim().toLowerCase();
-    box.replaceChildren(sessionTable(all.filter((s) => !f || `${s.title} ${s.project} ${s.branch ?? ''}`.toLowerCase().includes(f))));
-    layAll(box);
-  };
-  fill();
-  const input = h('input', { type: 'search', 'data-k': 'search', placeholder: 'Search title, folder or branch', 'aria-label': 'Search sessions', oninput: (e) => { search = e.target.value; goTo('sessions', 0); fill(); } });
-  input.value = search;
-  return [h('div', { class: 'head band' }, heading('strange', 'Sessions', h('p', { class: 'sub' }, `${plural(all.length, 'session')} saved`)), all.length > 0 && portal(all.map((s) => s.last_ts)), input), box];
-}
-
 // ---- One session
 let state = {};
 async function sessionPage(id) {
@@ -283,7 +264,7 @@ let desk = null, hud = null, control = null;
 async function render({ live = false } = {}) {
   const me = ++seq;
   const [name, id] = (location.hash.slice(1) || 'live').split('/');
-  const page = { tokens: async () => (await import('./tokens.js')).tokensPage(() => render()), github: () => githubPage(() => render()), clickup: async () => (await import('./clickup.js')).clickupPage(() => render()), activity: activityPage, sessions: sessionsPage, session: () => sessionPage(id) }[name];
+  const page = { tokens: async () => (await import('./tokens.js')).tokensPage(() => render()), github: () => githubPage(() => render()), clickup: async () => (await import('./clickup.js')).clickupPage(() => render()), activity: activityPage, sessions: async () => (await import('./chats.js')).chatsPage(), session: () => sessionPage(id) }[name];
   if (live && name === 'clickup' && view.querySelector('.board')) return; // it keeps itself up to date, and you may be typing
   $('#hud').hidden = !!page; view.hidden = !page;
   const enter = document.body.dataset.page !== name;

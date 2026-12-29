@@ -122,8 +122,8 @@ test('the page can end, remove and restore chats, and stop one subagent', async 
     assert.equal((await get('/api/tokens')).rows[0].open, true); assert.equal((await post('/api/agent/stop', { id: SID, agent: 'a1' }))[0], 409);
     for (const p of ['/api/end', '/api/remove', '/api/restore']) assert.ok((await post(p, { id: '../x' }))[0] >= 400);
     assert.equal((await post('/api/remove', { id: SID }))[0], 200); assert.deepEqual(ended, [[process.pid, '123456789012345678']]);
-    assert.equal((await get('/api/sessions')).length, 0); assert.ok(!fs.existsSync(file)); assert.equal((await get('/api/tokens')).removed[0].id, SID); assert.equal((await post('/api/task', { session: SID, text: 'x' }))[0], 409);
-    assert.equal((await post('/api/restore', { id: SID }))[0], 200); assert.equal((await get('/api/sessions')).length, 1);
+    assert.equal((await get('/api/sessions')).rows.length, 0); assert.ok(!fs.existsSync(file)); assert.equal((await get('/api/tokens')).removed[0].id, SID); assert.equal((await post('/api/task', { session: SID, text: 'x' }))[0], 409);
+    assert.equal((await post('/api/restore', { id: SID }))[0], 200); assert.equal((await get('/api/sessions')).rows.length, 1);
     const id = app.tasks.start({ project: work, text: 'go' });
     assert.equal((await post('/api/agent/stop', { id, agent: 'a1' }))[0], 200); assert.equal((await post('/api/agent/stop', { id, agent: 'a2' }))[0], 409);
     assert.equal((await post('/api/end', { id }))[0], 200); assert.equal(app.tasks.has(id), false);

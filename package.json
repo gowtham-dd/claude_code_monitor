@@ -8,6 +8,6 @@
   "scripts": {
     "start": "node server.js --open",
     "serve": "node server.js",
-    "test": "node --test test/monitor.test.js test/usage.test.js test/control.test.js test/jarvis.test.js test/github.test.js test/tokens.test.js test/clickup.test.js"
+    "test": "node --test \"test/*.test.js\""
   }
 }

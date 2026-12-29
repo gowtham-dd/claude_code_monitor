@@ -11,7 +11,7 @@ const box = document.querySelector('#jarvis');
 const all = []; // { q, a, steps, out, state: thinking | wait | done | error, plan }
 let at = -1, running = null, body, input;
 const btn = (label, onclick, o = {}) => h('button', { type: 'button', class: 'more flat tiny', ...o, onclick }, label);
-const EXAMPLES = [['What is waiting for me?', true], ['What are my open tickets?', true], ['Add a ticket for '], ['Start a new chat in '], ['Move all refix required tickets to ready for QA'], ['Daily summary for today', true]];
+const EXAMPLES = [['What is waiting for me?', true], ['What are my open tickets?', true], ['Where did we work on '], ['Add a ticket for '], ['Start a new chat in '], ['Move all refix required tickets to ready for QA'], ['Daily summary for today', true]];
 
 export function openJarvis() {
   if (!box.hidden) return void input.focus();
@@ -42,7 +42,7 @@ function draw() {
   if (box.hidden) return;
   const x = all[at], nav = box.querySelector('.turns');
   nav.replaceChildren(...(all.length > 1 ? [btn('‹', () => { at--; draw(); }, { disabled: at === 0, 'aria-label': 'Earlier' }), h('span', { class: 'sub' }, `${at + 1} of ${all.length}`), btn('›', () => { at++; draw(); }, { disabled: at === all.length - 1, 'aria-label': 'Later' })] : []));
-  if (!x) return body.replaceChildren(h('div', { class: 'talk-hello' }, h('p', null, 'Ask me about your chats, tickets and repos, or tell me what to do. I can add, change, move and delete tickets, and start, message, end or remove Claude chats.'), h('p', { class: 'sub' }, 'Anything that deletes, ends a chat or notifies your team asks you first.'), h('div', { class: 'talk-tips' }, EXAMPLES.map(([t, now]) => btn(now ? t : `${t.trim()}${t.endsWith(' ') ? '…' : ''}`, () => { if (now) return ask(t); input.value = t; input.focus(); }, { class: 'more flat' })))));
+  if (!x) return body.replaceChildren(h('div', { class: 'talk-hello' }, h('p', null, 'Ask me about your chats, tickets and repos, or tell me what to do. I can add, change, move and delete tickets, and start, message, sort, end or remove Claude chats. I can also find old chats by what was said in them.'), h('p', { class: 'sub' }, 'Anything that deletes, ends a chat or notifies your team asks you first.'), h('div', { class: 'talk-tips' }, EXAMPLES.map(([t, now]) => btn(now ? t : `${t.trim()}${t.endsWith(' ') ? '…' : ''}`, () => { if (now) return ask(t); input.value = t; input.focus(); }, { class: 'more flat' })))));
   const waiting = x.state === 'wait', danger = waiting && x.steps.some((s) => s.danger), n = x.steps.filter((s) => !s.error).length;
   const view = pages([h('p', { class: 'mine' }, x.q), (x.a || x.state === 'thinking') && h('p', { class: `words ${x.state === 'error' ? 'bad' : ''}` }, x.a || 'Thinking…'), ...x.steps.map((s, i) => step(x, s, i))].filter(Boolean));
   body.replaceChildren(view, h('div', { class: 'acts' }, waiting && [h('button', { type: 'button', class: `main-btn ${danger ? 'danger' : ''}`, 'data-k': 'jarvis-ok', onclick: () => ok(x) }, n > 1 ? `OK, do these ${n}` : 'OK, do it'), btn('Cancel', () => { desk.post('/api/jarvis/forget', { id: x.plan }).catch(() => {}); x.state = 'done'; x.a = 'Cancelled. Nothing was changed.'; x.steps = []; draw(); input.focus(); }, { class: 'more flat' })], running && at === all.length - 1 && !x.doing && btn('Stop', () => running?.abort())));
@@ -52,7 +52,7 @@ function draw() {
 const changed = () => { dispatchEvent(new Event('tickets-changed')); desk.refresh(); };
 
 async function onPage(p) {
-  if (p.do === 'open') { if (p.page === 'clickup' && p.id) openTicket(p.id); else location.hash = p.page === 'session' ? `session/${p.id}` : p.page; } else if (p.do === 'summary') { const s = await desk.post('/api/summary', { day: p.day }); await summary(p.day, !!s.none); } else if (p.do === 'summary_tickets') { if ((await desk.post('/api/summary', { day: p.day })).none) await summary(p.day, true); await makeTickets(p.day); } else if (p.do === 'voice') { live.voice = p.on; store.set('voice', p.on ? 'on' : 'off'); if (!p.on) hush(); desk.refresh(); } else if (p.do === 'alerts' && desk.alerts.on !== p.on) { const m = await desk.alerts.toggle(); desk.refresh(); if (m) throw new Error(m); }
+  if (p.do === 'open') { if (p.page === 'plan') await (await import('./plan.js')).openPlan(); else if (p.page === 'clickup' && p.id) openTicket(p.id); else location.hash = p.page === 'session' ? `session/${p.id}` : p.page; } else if (p.do === 'summary') { const s = await desk.post('/api/summary', { day: p.day }); await summary(p.day, !!s.none); } else if (p.do === 'summary_tickets') { if ((await desk.post('/api/summary', { day: p.day })).none) await summary(p.day, true); await makeTickets(p.day); } else if (p.do === 'voice') { live.voice = p.on; store.set('voice', p.on ? 'on' : 'off'); if (!p.on) hush(); desk.refresh(); } else if (p.do === 'alerts' && desk.alerts.on !== p.on) { const m = await desk.alerts.toggle(); desk.refresh(); if (m) throw new Error(m); }
 }
 async function send(x, data) {
   const me = running = new AbortController(), later = [];

@@ -20,6 +20,11 @@ import { Repos } from './lib/repos.js';
 import { ClickUp } from './lib/clickup.js';
 import { Orders, isQuestion } from './lib/orders.js';
 import { Jarvis, dayNotes, turnsBetween } from './lib/jarvis.js';
+import { Search } from './lib/search.js';
+import { Shelf } from './lib/shelf.js';
+import { Evening, daysBack, isoOf } from './lib/evening.js';
+import { News } from './lib/news.js';
+import { toast as windowsToast } from './lib/toast.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -41,7 +46,7 @@ async function body(req, max) {
   return o;
 }
 
-export function createServer({ claudeDir, dataDir, token, hookKey = crypto.randomBytes(32).toString('hex'), usage, taskOptions = {}, jarvisOptions = {}, github = new GitHub(), endChat = endProcess, onQuit = null, clickup = new ClickUp({ dataDir }), showTemp = true, pollMs = 1500 }) {
+export function createServer({ claudeDir, dataDir, token, hookKey = crypto.randomBytes(32).toString('hex'), usage, taskOptions = {}, jarvisOptions = {}, github = new GitHub(), endChat = endProcess, onQuit = null, clickup = new ClickUp({ dataDir }), showTemp = true, daily = false, openPage = null, toast = () => {}, newsOptions = {}, pollMs = 1500 }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = openDb(path.join(dataDir, 'monitor.db'));
   const reader = new Reader(db, path.join(claudeDir, 'projects'));
@@ -66,7 +71,9 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   const asks = new Asks(push);
   const tasks = new Tasks({ asks, onChange: push, ...taskOptions });
   const jarvis = new Jarvis({ cwd: dataDir, ...jarvisOptions });
-  const summaries = new Map(); // day -> last summary, memory only
+  const news = new News({ dataDir, ask: (o) => jarvis.run(o), toast, changed: push, ...newsOptions });
+  const usedVersion = () => db.prepare('SELECT version FROM sessions WHERE version IS NOT NULL ORDER BY last_ts DESC LIMIT 1').get()?.version ?? '';
+  const search = new Search(root), shelf = new Shelf(db, dataDir);
   const live = () => readLive(claudeDir, dataDir);
   const hook = () => new Hook({ file: path.join(claudeDir, 'settings.json'), backup: path.join(dataDir, 'settings-backup.json'), port: server.address().port, key: hookKey });
   const watched = () => streams.size > 0 || Date.now() - seenPage < AWAY_MS;
@@ -74,6 +81,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   function overview() {
     const d = q.now(db, live(), reader.labels);
     const waiting = asks.list();
+    for (const s of [...d.active, ...d.recent]) s.place = shelf.placeOf(s);
     for (const s of d.active) {
       s.mine = tasks.has(s.id);
       if (s.mine) {
@@ -90,7 +98,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     return { ...d, asks: waiting };
   }
   /** Limits are checked by the page. Here they are also remembered, to see how fast they go down. */
-  async function limits(force = false) { const u = await usage.get(force); if (!u.error) watch.sample(u.limits); return u; }
+  async function limits(force = false) { const u = await usage.get(force); if (!u.error) { watch.sample(u.limits); news.sample(u.limits); } return u; }
 
   const PERIODS = { hour: () => Date.now() - 3_600_000, day: () => q.midnight(Date.now()), week: () => q.midnight(Date.now(), 6) };
   /** Which chats use the most tokens, with the open ones always listed. */
@@ -177,6 +185,8 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   }
   async function statusNotes(question) {
     const tickets = /ticket|click ?up|task|assign|due|priorit|comment|status|\bqa\b|refix|[a-z]+-\d+/i.test(question) ? await ticketNotes(question) : null;
+    const bell = /reset|\b2x\b|double|offer|promo|new feature|what'?s new|\blimit|usage/i.test(question) ? newsNotes() : null;
+    const old = /\b(where|when|which|find|remember|earlier|before|ago|last|did (we|i|claude)|have (we|i))\b/i.test(question) ? await searchNotes(question) : null;
     const git = /git|repo|commit|push|pull|branch|merge|contribut|\bpr\b/i.test(question) ? await hubNotes() : null;
     const d = overview();
     const said = await feed.get(d.active.map((s) => ({ id: s.id, agents: [] })));
@@ -192,12 +202,79 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     const gone = bin.ids(), older = q.sessions(db).filter((s) => !gone.has(s.id)).filter((s) => s.last_ts < q.midnight(Date.now())).slice(0, 25).map((s) => `${new Date(s.last_ts).toDateString()} | ${s.project} | ${s.title}`);
     return [`Now: ${new Date().toString()}`, `OPEN CHATS\n${now.join('\n') || 'none'}`,
       !u?.limits || u.error ? 'CLAUDE LIMITS\nNot known right now. Do not take limit numbers from chats, they are old.' : `CLAUDE LIMITS RIGHT NOW (the only correct numbers; limit numbers inside chats are old)\n${u.limits.map((l) => `${l.name}: ${l.used}% used, ${l.left}% left${l.resetsAt ? `, resets ${new Date(l.resetsAt).toString()}` : ''}`).join('\n')}`,
-      /token|usage|limit|wast|leak|heav|expens|most/i.test(question) && tokenNotes(), tickets, git, `TODAY'S CHATS\n${await notesFor(0, 24_000, 8) || 'none'}`, `OLDER CHATS (titles only)\n${older.join('\n') || 'none'}`].filter(Boolean).join('\n\n');
+      /token|usage|limit|wast|leak|heav|expens|most/i.test(question) && tokenNotes(), tickets, git, bell, old, `TODAY'S CHATS\n${await notesFor(0, 24_000, 8) || 'none'}`, `OLDER CHATS (titles only)\n${older.join('\n') || 'none'}`].filter(Boolean).join('\n\n');
+  }
+
+  // ---- daily summaries and ticket drafts, kept in data/days.json
+  const back = (day) => { const n = daysBack(day, Date.now()); if (n === null) throw fail(400, 'That day is too old or not a date.'); return n; };
+  const dayIso = (day) => isoOf(q.midnight(Date.now(), back(day)));
+  const dayKey = (day) => new Date(q.midnight(Date.now(), back(day))).toDateString();
+  const dayChats = (n) => { const [from, to] = bounds(n), gone = bin.ids(); return q.chatsBetween(db, from, to === Infinity ? Number.MAX_SAFE_INTEGER : to).filter((s) => !gone.has(s.id)); };
+  const writing = new Map(); // day -> the run that is writing it, so nothing is written twice
+  const writeSummary = (iso) => {
+    if (!writing.has(iso)) writing.set(iso, (async () => {
+      const at = Date.now(), notes = await notesFor(back(iso), 90_000, 40);
+      if (!notes) return null;
+      const s = { ...await jarvis.summary(dayKey(iso), notes), at };
+      evening.put(iso, { summary: s, tickets: null });
+      return s;
+    })().finally(() => writing.delete(iso)));
+    return writing.get(iso);
+  };
+  /** ticket id -> its subtasks, a few at a time so ClickUp does not get too many questions at once. */
+  async function subsIn(ids) {
+    const out = {};
+    for (let i = 0; i < ids.length; i += 6) await Promise.all(ids.slice(i, i + 6).map(async (id) => { out[id] = await clickup.subsOf(id); }));
+    return out;
+  }
+  async function draftTickets(iso) {
+    const s = evening.day(iso).summary, [p] = await Promise.all([clickup.places(), clickup.mine()]), homes = clickup.homes(p.mine), [since] = bounds(back(iso));
+    const there = await subsIn(homes.slice(0, 30).map((t) => t.id)), tickets = await clickup.check(await jarvis.tickets(s, p, { homes, there, chosen: evening.data.homes, since }));
+    if (evening.day(iso).summary === s) evening.put(iso, { tickets });
+    return tickets;
+  }
+  const evening = new Evening({ dataDir, last: (iso) => Math.max(0, ...dayChats(back(iso)).map((s) => s.last_ts)), write: writeSummary, draft: draftTickets, sent: (iso) => clickup.sentOn(dayKey(iso)), toast, changed: push });
+  /** The last day before today with work in it, what is still open, and the state of the evening draft. */
+  function plan() {
+    let n = 1;
+    while (n <= 14 && !dayChats(n).length) n++;
+    sortChats(allChats());
+    const d = overview(), found = n <= 14, iso = found && isoOf(q.midnight(Date.now(), n)), day = found ? evening.day(iso) : {}, chats = found ? dayChats(n) : [];
+    const small = (s) => ({ id: s.id, title: s.title, place: shelf.placeOf(s) });
+    return { day: iso || null, summary: day.summary ?? null, tickets: day.tickets?.length ?? 0, sent: found ? clickup.sentOn(dayKey(iso)).length : 0, writing: found && writing.has(iso), chats: chats.map(small), later: day.summary ? chats.filter((s) => s.last_ts > day.summary.at + 5 * 60_000).map(small) : [],
+      open: d.active.map((s) => ({ ...small(s), state: s.state })), settings: evening.settings };
+  }
+  /** Runs every 20 seconds. A long gap means that the PC was just started or woke up. */
+  let beat = 0, woke = 0;
+  async function daytime() {
+    const now = Date.now();
+    if (now - beat > 10 * 60_000) woke = now;
+    beat = now;
+    search.tidy();
+    // An open page shows the plan by itself, so it gets some time to connect first.
+    if (woke && now - woke >= 20_000) { woke = 0; if (openPage && evening.openOnce()) { if (streams.size) toast('Your plan for today is ready', 'Open Claude Monitor to see it.'); else openPage(); } }
+    if (daily) news.check();
+    if (daily && reader.progress.ready) await evening.step();
+  }
+
+  /** Finds the project of chats that were opened in a folder with many projects. Runs beside other work. */
+  let sorting = null;
+  function sortChats(rows) {
+    if (sorting || !reader.progress.ready || !shelf.stale(rows)) return;
+    sorting = search.load(rows).then(() => { if (!stopped && shelf.learn(rows, search.places())) push(); }).catch((e) => console.error('Sorting the chats failed:', e.message)).finally(() => { sorting = null; });
+  }
+  const allChats = () => { const gone = bin.ids(); return q.sessions(db).filter((s) => !gone.has(s.id)); };
+  function newsNotes() {
+    const n = news.list(usedVersion()), t = (x) => new Date(x).toString().slice(0, 21);
+    return `NEWS FROM ANTHROPIC (offers, free resets, new features)\nFree limit reset: ${n.free ? `announced, use it by ${t(n.free.until)} in Claude, Settings, Usage. ${n.free.note}` : `none announced now${n.last ? `, the last one ended ${t(n.last)}` : ''}`}. Whether this account still has an unused one is only shown in Claude, Settings, Usage.\n${n.notes.map((x) => `${x.title}: ${x.text} ${x.use ?? ''}${x.until ? ` Until ${t(x.until)}.` : ''}`).join('\n') || 'no other news'}`;
+  }
+  async function searchNotes(question) {
+    const chats = allChats(), names = new Map(chats.map((s) => [s.id, s]));
+    const hits = (await search.find(question, chats, 6)).filter((x) => x.text);
+    return `OLD MESSAGES THAT FIT THE QUESTION\n${hits.map((x) => `${new Date(x.ts).toString().slice(0, 21)} | project ${path.basename(shelf.placeOf(names.get(x.id)) ?? '')} | chat "${names.get(x.id).title}" | ${x.you ? 'User' : 'Claude'} said: ${x.text}`).join('\n') || 'none'}`;
   }
 
   // What the page may ask for. Only new chats, messages, and answers to Claude's own questions.
-  const dayKey = (day) => new Date(q.midnight(Date.now(), day === 'yesterday' ? 1 : 0)).toDateString();
-  const drafts = new Map(); // day -> tickets that were suggested, memory only
   const statusesOf = async (lists) => Object.fromEntries(await Promise.all(lists.map(async (l) => [l, await clickup.namesOf(l)])));
   const ticketing = async (run) => { try { return await run(); } catch (e) { throw fail(409, e.message); } };
   const actions = {
@@ -241,26 +318,42 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     '/api/answer': (b) => ({ ok: asks.answer(b.id, b) }),
     '/api/note': (b) => { tasks.notes = tasks.notes.filter((n) => n.id !== b.id); push(); return { ok: true }; },
     async '/api/summary'(b) {
-      const back = b.day === 'yesterday' ? 1 : 0, key = new Date(q.midnight(Date.now(), back)).toDateString();
-      if (b.make !== true) return summaries.get(key) ?? { none: true };
-      const notes = await notesFor(back, 90_000, 40);
-      if (!notes) return { empty: true };
-      const s = { ...await jarvis.summary(key, notes), at: Date.now() };
-      summaries.set(key, s);
-      return s;
+      const iso = dayIso(b.day), d = evening.day(iso);
+      if (b.make !== true) { evening.look(iso); return d.summary ?? { none: true, writing: writing.has(iso), error: d.auto === 'failed' ? d.error : '' }; }
+      return await writeSummary(iso) ?? { empty: true };
+    },
+    '/api/news/seen': (b) => { news.markSeen(Array.isArray(b.ids) ? b.ids.slice(0, 60) : []); push(); return { ok: true }; },
+    async '/api/news/check'() { if (Date.now() - news.data.at > 60_000) await news.check(true); return news.list(usedVersion()); },
+    '/api/plan/seen': () => { evening.planSeen(); return { ok: true }; },
+    '/api/plan/settings': (b) => { try { return evening.set(b); } catch (e) { throw fail(400, e.message); } },
+    '/api/chats/mark'(b) {
+      if (!ID.test(b.id ?? '') || !q.sessionPlace(db, b.id)) throw fail(404, 'That chat was not found.');
+      const name = shelf.data.marks[b.id]?.name ?? '';
+      shelf.mark(b.id, b); push();
+      return { ok: true, name };
     },
     async '/api/tickets/draft'(b) {
-      const key = dayKey(b.day), s = summaries.get(key);
+      const iso = dayIso(b.day), key = dayKey(iso), s = evening.day(iso).summary;
       if (!s) throw fail(409, 'Write the daily summary first.');
       try {
-        const p = await clickup.places();
-        if (b.again === true || drafts.get(key)?.from !== s) drafts.set(key, { from: s, tickets: await clickup.check(await jarvis.tickets(s, p)) });
-        return { tickets: drafts.get(key).tickets, me: p.me.name, lists: p.lists, tags: p.tags, statuses: await statusesOf([...new Set(drafts.get(key).tickets.map((t) => t.list).filter(Boolean))]), open: p.mine.filter((x) => x.open).map(({ id, title, list }) => ({ id, title, list })), sent: clickup.sentOn(key) };
+        const made = (b.again !== true && evening.day(iso).tickets) || await draftTickets(iso), p = await clickup.places(), homes = clickup.homes(p.mine);
+        evening.look(iso);
+        // The evening draft can be hours old, so the tickets are looked at again.
+        const tickets = made.map((t) => (t.under && !homes.some((x) => x.id === t.under) ? { ...t, under: null } : t));
+        const there = await subsIn(tickets.map((t) => t.under).filter(Boolean));
+        return { at: s.at, tickets, me: p.me.name, lists: p.lists, tags: p.tags, statuses: await statusesOf([...new Set(tickets.map((t) => t.list).filter(Boolean))]), homes: homes.map(({ id, title, list, status, open }) => ({ id, title, list, status, open })), there, sent: clickup.sentOn(key) };
       } catch (e) { throw fail(502, e.message); }
     },
     async '/api/tickets/send'(b) {
       if (!Array.isArray(b.tickets) || !b.tickets.length || b.tickets.length > 12) throw fail(400, 'Choose at least one ticket.');
-      try { return { results: await clickup.send(dayKey(b.day), b.tickets) }; } catch (e) { throw fail(409, e.message); }
+      const iso = dayIso(b.day);
+      let results;
+      try { results = await clickup.send(dayKey(iso), b.tickets); } catch (e) { throw fail(409, e.message); }
+      const good = new Set(results.filter((r) => r.ok).map((r) => r.key)), left = evening.day(iso).tickets?.filter((t) => !good.has(t.key));
+      // Remembered, so the same product goes under the same ticket next time.
+      for (const r of results.filter((x) => x.ok)) evening.home(b.tickets.find((t) => t.key === r.key).work, r.id);
+      if (left && good.size) { evening.put(iso, { tickets: left }); push(); }
+      return { results };
     },
     // The ClickUp page. Each of these runs only when you change something there.
     '/api/clickup/change': (b) => ticketing(() => clickup.change(String(b.id), b.set ?? {})),
@@ -280,7 +373,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     return { chats, removed: bin.list().map(({ id, title }) => ({ id, title })), projects: projects(), board, people, problem };
   }
   const use = (p) => async (b) => actions[p](b);
-  const orders = new Orders({ jarvis, clickup, world, act: { task: use('/api/task'), stop: use('/api/stop'), end: use('/api/end'), remove: use('/api/remove'), restore: use('/api/restore'), quit: use('/api/quit') } });
+  const orders = new Orders({ jarvis, clickup, world, act: { task: use('/api/task'), stop: use('/api/stop'), end: use('/api/end'), mark: use('/api/chats/mark'), remove: use('/api/remove'), restore: use('/api/restore'), quit: use('/api/quit') } });
   const shown = (p) => p.steps.map(({ label, lines, error, ask, danger }) => ({ label, lines, error, ask, danger }));
 
   /** Sends the answer to the page word by word, one JSON object per line. */
@@ -338,6 +431,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     if (!stopped) timer = setTimeout(() => { running = tick(); }, pollMs);
   }
 
+  let clock20;
   const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -380,7 +474,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
         }
         case '/api/desk': {
           const d = overview();
-          return json({ day: q.chatsBetween(db, q.midnight(Date.now()), Number.MAX_SAFE_INTEGER).map(({ project, written }) => ({ project, written })), asks: d.asks, notes: tasks.notes, warnings: watch.check(d.active), projects: projects(), approvals: hook().on(),
+          return json({ plan: evening.planDue(), evening: { running: evening.running, waiting: evening.waiting() }, news: news.list().unread, day: q.chatsBetween(db, q.midnight(Date.now()), Number.MAX_SAFE_INTEGER).map(({ project, written }) => ({ project, written })), asks: d.asks, notes: tasks.notes, warnings: watch.check(d.active), projects: projects(), approvals: hook().on(),
             active: d.active.map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, mine: s.mine, asks: s.asks })) });
         }
         case '/api/ask': { const a = asks.detail(id); return a ? json(a) : end(404, 'Already answered'); }
@@ -398,12 +492,16 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
           res.writeHead(200, { 'Content-Type': p.type });
           return res.end(p.data);
         }
+        case '/api/clickup/subs': return json(await ticketing(() => clickup.subsOf(id)));
         case '/api/clickup/statuses': return json(await ticketing(async () => { if (!(await clickup.places()).lists.some((l) => l.id === id)) throw new Error('Choose a project first.'); return clickup.namesOf(id); }));
         case '/api/usage': return json(await limits(url.searchParams.has('refresh')));
         case '/api/tokens': return json(tokens(url.searchParams.get('period')));
         case '/api/fills': { if (!ID.test(id)) return end(400, 'Bad id'); const r = await readFills(root, id); return r ? json(r) : end(404, 'No saved messages were found for this chat.'); }
         case '/api/activity': return json(q.activity(db, { days: Math.min(3650, Math.max(0, parseInt(url.searchParams.get('days'), 10) || 0)), project: url.searchParams.get('project') || null }));
-        case '/api/sessions': { const gone = bin.ids(); return json(q.sessions(db).filter((s) => !gone.has(s.id))); }
+        case '/api/sessions': { const rows = allChats(), open = new Set(live().map((l) => l.id)); sortChats(rows); return json({ sorting: !!sorting, rows: rows.map((s) => ({ ...shelf.view(s), open: open.has(s.id) || tasks.has(s.id) })) }); }
+        case '/api/search': return json(await search.find((url.searchParams.get('q') ?? '').slice(0, 300), allChats()));
+        case '/api/plan': return json(plan());
+        case '/api/news': return json(news.list(usedVersion()));
         case '/api/session': { const s = q.session(db, id); return s ? json({ ...s, open: tasks.has(id) || live().some((l) => l.id === id), removed: bin.ids().has(id) }) : end(404, 'No such session'); }
         case '/api/labels': return /^[0-9a-f-]{36}$/.test(id) ? json(await readLabels(root, id)) : end(400, 'Bad id');
         case '/api/events':
@@ -424,12 +522,13 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   });
 
   return {
-    server, db, reader, asks, tasks,
-    start() { running = tick(); return running; },
+    server, db, reader, asks, tasks, evening, shelf, news,
+    start() { running = tick(); clock20 = setInterval(() => { daytime().catch((e) => console.error(e)); }, 20_000); return running.then((x) => { daytime().catch((e) => console.error(e)); return x; }); },
     async stop() {
-      stopped = true; clearTimeout(timer);
+      stopped = evening.stopped = true; clearTimeout(timer); clearInterval(clock20);
       await running; clearTimeout(timer);
       jarvis.stopAll();
+      await Promise.allSettled([...writing.values()]);
       await tasks.closeAll();
       for (const a of asks.list()) asks.drop(a.id);
       for (const s of streams) s.end();
@@ -460,8 +559,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   process.on('uncaughtExceptionMonitor', (e) => log(`Stopped by an error: ${e?.stack ?? e}`));
   process.on('SIGHUP', () => { log('Stopped: its window was closed.'); process.exit(0); });
   const link = `http://127.0.0.1:${port}/?token=${token}`;
-  const openPage = () => {
-    if (!process.argv.includes('--open')) return;
+  const openPage = (always) => {
+    if (always !== true && !process.argv.includes('--open')) return;
     const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', link]]
       : process.platform === 'darwin' ? ['open', [link]] : ['xdg-open', [link]];
     spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
@@ -485,7 +584,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     openPage();
   });
   probe.listen(port, '127.0.0.1', () => probe.close(() => {
-    const app = createServer({ claudeDir, dataDir, token, hookKey: loadToken(dataDir, 'hook-key'), showTemp: false, onQuit: () => { log('Turned off from the page.'); app.stop().finally(() => process.exit(0)); }, usage: new Usage({ run: () => runClaude(dataDir) }) });
+    const app = createServer({ claudeDir, dataDir, token, hookKey: loadToken(dataDir, 'hook-key'), showTemp: false, daily: true, openPage: () => openPage(true), toast: (title, text) => windowsToast(title, text, `http://127.0.0.1:${port}/`), onQuit: () => { log('Turned off from the page.'); app.stop().finally(() => process.exit(0)); }, usage: new Usage({ run: () => runClaude(dataDir) }) });
     app.server.listen(port, '127.0.0.1', () => {
       console.log(`Claude Monitor is running.\n\n  ${link}\n\nKeep this link private. Close this window to stop.`);
       log(`Started on port ${port}.`);

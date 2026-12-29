@@ -159,14 +159,18 @@ export function drawToday(day) {
   $('#today').replaceChildren(h('h2', { class: 'with-pic' }, pic('widow'), 'Today'),
     h('div', { class: 'stats' }, h('div', { class: 'stat' }, h('b', null, num(day.length)), h('span', null, day.length === 1 ? 'chat' : 'chats')), h('div', { class: 'stat' }, h('b', null, short(day.reduce((n, r) => n + r.written, 0))), h('span', null, 'tokens written'))),
     h('div', { class: 'mini' }, top.map(([k, v]) => [h('div', { class: 'nums' }, h('span', { class: 'one' }, k), h('span', { class: 'sub' }, short(v))), h('div', { class: 'meter thin' }, h('i', { style: `width:${(v / max) * 100}%` }))])),
-    h('button', { type: 'button', class: 'main-btn', 'data-k': 'summary', onclick: () => summary('today') }, 'Daily summary'));
+    h('div', { class: 'two-btns' }, h('button', { type: 'button', class: 'more flat', 'data-k': 'plan', onclick: async () => (await import('./plan.js')).openPlan() }, 'Day plan'), h('button', { type: 'button', class: 'main-btn', 'data-k': 'summary', onclick: () => summary('today') }, 'Summary')));
 }
 
 // ---- daily summary
+const two = (n) => String(n).padStart(2, '0');
+/** A day as a date, so that a page left open over midnight never mixes up two days. */
+export function localDay(day) { if (day !== 'today' && day !== 'yesterday') return day; const d = new Date(); if (day === 'yesterday') d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; }
+export const dayTitle = (iso) => (iso === localDay('today') ? 'Today' : iso === localDay('yesterday') ? 'Yesterday' : new Date(`${iso}T00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }));
 let making = '';
-export async function summary(day, make = false) {
-  const title = day === 'today' ? 'Today' : 'Yesterday';
-  const pickDay = ['today', 'yesterday'].map((d) => h('button', { type: 'button', class: 'more flat', 'aria-pressed': String(d === day), onclick: () => { hush(); summary(d); } }, d === 'today' ? 'Today' : 'Yesterday'));
+export async function summary(which, make = false) {
+  const day = localDay(which), title = dayTitle(day), when = title === 'Today' ? 'today' : title === 'Yesterday' ? 'yesterday' : `on ${title}`;
+  const pickDay = [...new Set([localDay('today'), localDay('yesterday'), day])].map((d) => h('button', { type: 'button', class: 'more flat', 'aria-pressed': String(d === day), onclick: () => { hush(); summary(d); } }, dayTitle(d)));
   const show = (sub, body, extra = []) => openSheet(`${title}: summary`, sub, body, [...pickDay, ...extra]);
   const note = (t, ...more) => h('div', { class: 'middle-note' }, h('p', null, t), ...more);
   const go = (label) => h('button', { type: 'button', class: 'main-btn', onclick: () => summary(day, true) }, label);
@@ -177,8 +181,9 @@ export async function summary(day, make = false) {
   try { s = await desk.post('/api/summary', { day, make }); } catch (e) { making = ''; return show('', note(e.message, go('Try again'))); }
   if (make) making = '';
   if (make && ($('#sheet').hidden || !$('#sheet .middle-note'))) { desk.tell('Your daily summary is ready. Press Daily summary to read it.', false); return; }
-  if (s.empty) return show('', note(`No Claude chats ${day === 'today' ? 'yet today' : 'yesterday'}.`));
-  if (s.none) return show('', note(`See what was done in each piece of work ${day === 'today' ? 'today' : 'yesterday'} and what is waiting for you. This uses a little of your Claude limit.`, go('Write summary')));
+  if (s.empty) return show('', note(`No Claude chats ${when === 'today' ? 'yet today' : when}.`));
+  if (s.none && s.writing) return summary(day, true);
+  if (s.none) return show('', note(`${s.error ? `The evening draft did not work: ${s.error} ` : ''}See what was done in each piece of work ${when} and what is waiting for you. This uses a little of your Claude limit.`, go('Write summary')));
   const told = (a) => a.map((x) => `${x.title}: ${x.text}`).join('. '), subs = (a) => a.map((x) => h('li', null, h('strong', null, `${x.title}: `), x.text));
   const spoken = [s.headline, ...s.work.map((w) => `${w.name}. ${told(w.done)}${w.waiting.length ? `. Waiting for you: ${told(w.waiting)}` : ''}`)].join('. ');
   show(`Written by Claude at ${clock(s.at)}. It can miss or mix up details.`, h('div', { class: 'summary' }, h('p', { class: 'lead' }, s.headline), pages(s.work.map((w, i) => h('section', { class: 'work' }, h('h3', { title: w.folder }, `${i + 1}. ${w.name}`),
