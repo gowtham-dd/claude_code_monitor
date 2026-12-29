@@ -17,7 +17,7 @@ function make(steps, extra = {}) {
   const f = pretend([task('Website'), task('sub', { parent: 'Website' }), task('Ann job', { creator: { username: 'Ann' } })], { folders: [{ name: 'App', lists: [{ id: 'l1', name: 'Backend' }, { id: 'l2', name: 'Other' }] }] }), clickup = new ClickUp({ dataDir: tmp(), fetcher: f.fetcher }), done = [], jarvis = new Jarvis({ cwd: '.' });
   jarvis.run = async (o) => { jarvis.asked = o; return { structured_output: { kind: 'do', say: 'Doing T0: "Website" (T0).', steps, ...extra } }; };
   const act = Object.fromEntries(['task', 'stop', 'end', 'remove', 'restore', 'quit'].map((k) => [k, async (b) => { done.push([k, b]); return { ok: true, id: 'new' }; }]));
-  return { f, clickup, done, jarvis, o: new Orders({ jarvis, clickup, act, world: async () => ({ chats: CHATS, removed: [{ id: 'r0', title: 'Gone' }], projects: ['D:/app'], board: await clickup.board(), people: await clickup.people(), problem: '' }) }) };
+  return { f, clickup, done, jarvis, o: new Orders({ jarvis, clickup, act: { ...act, ticket: async (b) => { done.push(['ticket', b]); return { id: 'new', note: '' }; }, folder: (id) => (id === 'Website' ? 'D:/app' : null) }, world: async () => ({ chats: CHATS, removed: [{ id: 'r0', title: 'Gone' }], projects: ['D:/app'], board: await clickup.board(), people: await clickup.people(), problem: '' }) }) };
 }
 
 test('questions are told apart from orders', () => {
@@ -65,4 +65,10 @@ test('through the page: an OK is needed, works once, and only from this page', a
     assert.match((await post('/api/jarvis', { ok: id })).lines[0].error, /too old/); assert.equal(f.writes.length, 1);
     const c = (await post('/api/jarvis', { text: 'delete ann job' })).lines[0].plan.wait; await post('/api/jarvis/forget', { id: c }); assert.match((await post('/api/jarvis', { ok: c })).lines[0].error, /too old/); assert.equal(f.writes.length, 1);
   } finally { await app.stop(); }
+});
+
+test('Jarvis starts Claude on a ticket, in the folder that fits', async () => {
+  const { o, done } = make([{ do: 'new_chat', ticket: 'T0', text: 'only the header' }, { do: 'new_chat', ticket: 'T2' }, { do: 'new_chat', ticket: 'T2', folder: 'P0' }]), p = await o.plan('start claude on website');
+  assert.deepEqual(p.steps.map((s) => s.label), ['Start Claude on ticket "Website" in D:/app', 'new chat', 'Start Claude on ticket "Ann job" in D:/app']); assert.match(p.steps[1].error, /which folder/); await o.run(p);
+  assert.deepEqual(done, [['ticket', { id: 'Website', project: 'D:/app', more: 'only the header' }], ['ticket', { id: 'Ann job', project: 'D:/app', more: '' }]]);
 });

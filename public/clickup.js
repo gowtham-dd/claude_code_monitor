@@ -1,11 +1,11 @@
 // The ClickUp page: all your tickets in one place. Every change goes to ClickUp at once.
 import { h, get, plural, when, store } from './app.js';
 import { list, goTo, openSheet, closeSheet, pages } from './fit.js';
-import { post } from './desk.js';
+import { post, follow } from './desk.js';
 import { confirm } from './tokens.js';
 import { heading, shield, pic } from './team.js';
 
-const cu = { data: null, show: '', list: '', sort: store.get('cu-order') ?? 'status', q: '', pick: '', side: '', more: new Map(), note: '', bad: false, busy: 0, loading: false };
+const cu = { data: null, show: '', list: '', sort: store.get('cu-order') ?? 'status', q: '', pick: '', side: '', more: new Map(), notes: new Map(), note: '', bad: false, busy: 0, loading: false };
 const PRIORITY = [[1, 'Urgent'], [2, 'High'], [3, 'Normal'], [4, 'Low']];
 const SORTS = [['status', 'Status'], ['updated', 'Last changed'], ['due', 'Due date'], ['priority', 'Priority'], ['place', 'Project'], ['created', 'Newest'], ['title', 'Name']];
 const btn = (label, onclick, o = {}) => h('button', { type: 'button', class: 'more flat', ...o, onclick }, label);
@@ -71,7 +71,7 @@ function say(text, bad = false) { cu.note = text; cu.bad = bad; const el = right
 
 /** top: the main ticket, when a sub ticket is opened from it. */
 async function choose(id, top = '') {
-  if (cu.pick !== id) { cu.pick = id; cu.note = ''; cu.bad = false; cu.side = ''; goTo('cu-subs', 0); }
+  if (cu.pick !== id) { cu.pick = id; cu.note = ''; cu.bad = false; cu.side = cu.notes.get(id)?.text ? 'comments' : ''; goTo('cu-subs', 0); }
   cu.top = top; mark(); drawOne(); loadMore(id);
 }
 /** Sub tickets, comments, pictures and the newest state of one ticket. */
@@ -136,8 +136,86 @@ function picture(f) {
   return el;
 }
 const file = (f) => (f.picture ? picture(f) : h('span', { class: 'chip' }, `${f.name} (open it in ClickUp)`));
-const comment = (c) => h('div', { class: `comment ${c.reply ? 'reply' : ''}` }, h('div', { class: 'who' }, face(c.who), h('strong', null, c.who), h('time', { class: 'sub' }, when(c.at)), c.todo && h('span', { class: 'tag warn' }, `Assigned to ${c.todo}`)),
+const comment = (c) => h('div', { class: `comment ${c.reply ? 'reply' : ''}` }, h('div', { class: 'who' }, face(c.who), h('strong', null, c.who), h('time', { class: 'sub' }, when(c.at)), c.todo && h('span', { class: 'tag warn' }, `Assigned to ${c.todo}`), h('button', { type: 'button', class: 'linkish answer', onclick: () => { const n = noteOf(cu.pick); n.reply = { id: c.root, who: c.who }; drawOne(); right.querySelector('[data-k=cu-say]')?.focus(); } }, 'Reply')),
   c.parts.map((p) => (p.file ? file(p.file) : p.text.trim() && h('p', { class: 'words' }, p.text.trim()))));
+
+/** The comment you are writing for a ticket. Kept while you look at other tickets. */
+const noteOf = (id) => { if (!cu.notes.has(id)) cu.notes.set(id, { text: '', files: [], reply: null, busy: '', error: '' }); return cu.notes.get(id); };
+const again = (id) => { if (cu.pick === id && root?.isConnected) drawOne(); };
+const size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+function attach(id, list) {
+  const n = noteOf(id), time = new Date().toTimeString().slice(0, 8).replaceAll(':', '-');
+  n.error = '';
+  for (const f of list) {
+    if (n.files.length >= 10) { n.error = 'You can add 10 files to one comment.'; break; }
+    if (f.size > 100 * 1024 * 1024) { n.error = `${f.name} is over 100 MB. Add it in ClickUp.`; continue; }
+    // A pasted screenshot has no name of its own.
+    n.files.push({ file: f, name: /^image\.png$/i.test(f.name) ? `screenshot-${time}${n.files.length ? `-${n.files.length + 1}` : ''}.png` : f.name });
+  }
+  again(id); right.querySelector('[data-k=cu-say]')?.focus();
+}
+async function sendNote(id) {
+  const n = noteOf(id);
+  if (n.busy || (!n.text.trim() && !n.files.length)) return;
+  n.error = ''; cu.busy++;
+  const step = (t) => { n.busy = t; again(id); };
+  document.activeElement?.blur();
+  try {
+    // A file that is already uploaded is not sent twice when you try again.
+    for (const [i, f] of n.files.entries()) if (!f.key) {
+      step(`Uploading ${n.files.length > 1 ? `file ${i + 1} of ${n.files.length}` : 'the file'}…`);
+      const r = await fetch(`/api/clickup/attach?id=${encodeURIComponent(id)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f.file }).catch(() => { throw new Error('The file could not be sent. Is the monitor still running?'); });
+      if (!r.ok) throw new Error(`${f.name}: ${await r.text()}`);
+      f.key = (await r.json()).key;
+    }
+    step('Sending…');
+    await post('/api/clickup/comment', { id, text: n.text, files: n.files.map((f) => f.key), reply: n.reply?.id ?? null });
+    cu.notes.delete(id); cu.side = 'comments'; if (cu.pick === id) say(n.reply ? 'Reply added in ClickUp' : 'Comment added in ClickUp');
+  } catch (e) { n.error = e.message; }
+  n.busy = ''; cu.busy--;
+  if (!cu.notes.has(id)) await loadMore(id);
+  again(id);
+}
+function writeNote(t) {
+  const n = noteOf(t.id), off = !!n.busy;
+  const words = h('textarea', { rows: 1, 'aria-label': n.reply ? 'Your reply' : 'New comment', placeholder: n.reply ? `Reply to ${n.reply.who}` : 'Write a comment', maxlength: 10000, 'data-k': 'cu-say', disabled: off }); words.value = n.text;
+  const go = h('button', { type: 'button', class: 'main-btn tiny', 'data-k': 'cu-send', title: 'Ctrl + Enter', onclick: () => sendNote(t.id) }, n.reply ? 'Reply' : 'Comment'), ready = () => { go.disabled = off || (!n.text.trim() && !n.files.length); };
+  words.addEventListener('input', () => { n.text = words.value; ready(); });
+  words.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendNote(t.id); } });
+  words.addEventListener('paste', (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); attach(t.id, f); } });
+  const pickFile = h('input', { type: 'file', multiple: true, hidden: true }); pickFile.addEventListener('change', () => attach(t.id, pickFile.files));
+  const box = h('div', { class: 'say-box' }, n.error && h('p', { class: 'bad small', role: 'alert' }, n.error),
+    (n.reply || n.files.length > 0 || n.busy) && h('div', { class: 'say-line' }, n.busy ? h('span', { class: 'sub', role: 'status' }, n.busy) : n.reply && h('button', { type: 'button', class: 'chip to', title: 'Make it a new comment instead', onclick: () => { n.reply = null; drawOne(); } }, h('span', { class: 'one' }, `To ${n.reply.who}`), ' ×'),
+      n.files.map((f) => h('button', { type: 'button', class: 'chip', title: `Remove ${f.name}, ${size(f.file.size)}`, disabled: off, onclick: () => { n.files = n.files.filter((x) => x !== f); drawOne(); } }, h('span', { class: 'one' }, f.name), ' ×'))),
+    h('div', { class: 'say-line' }, words, btn('Attach files', () => pickFile.click(), { class: 'more flat tiny', 'data-k': 'cu-file', disabled: off }), go), pickFile);
+  box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('drop'); }); box.addEventListener('dragleave', () => box.classList.remove('drop'));
+  box.addEventListener('drop', (e) => { e.preventDefault(); if (!off) attach(t.id, e.dataTransfer.files); });
+  ready();
+  return box;
+}
+
+// ---- a Claude chat about a ticket
+async function startClaude(t) {
+  const title = 'Start Claude on this ticket', small = () => document.querySelector('.sheet-in').classList.add('small-sheet', 'wide-sheet');
+  openSheet(title, t.title, h('div', { class: 'middle-note' }, h('span', { class: 'busy' }), h('p', null, 'Reading the ticket from ClickUp.')));
+  const mine = document.querySelector('#sheet .middle-note'); let b;
+  try { b = await get(`/api/clickup/brief?id=${encodeURIComponent(t.id)}`); } catch (e) { if (mine.isConnected) openSheet(title, t.title, h('div', { class: 'middle-note' }, h('p', null, e.message))); return; }
+  if (!mine.isConnected) return;
+  const error = h('p', { class: 'bad', role: 'alert' }), where = options([['', 'Choose a folder'], ...b.projects.map((p) => [p, p])], b.project);
+  const words = h('textarea', { class: 'long' }); words.value = b.text;
+  const check = (on, label) => { const c = h('input', { type: 'checkbox' }); c.checked = on; return [c, h('label', { class: 'tick' }, c, label)]; };
+  const [pics, picsRow] = check(true, `Send ${plural(b.pictures, 'picture')} from the ticket too`), [move, moveRow] = check(t.type === 'open', `Set the ticket to ${(b.doing ?? '').toUpperCase()}`);
+  const go = h('button', { type: 'button', class: 'main-btn', onclick: async () => {
+    if (!where.value) { error.textContent = 'Choose the folder where Claude should work.'; return; }
+    go.disabled = true; go.textContent = 'Starting…'; error.textContent = '';
+    try {
+      const r = await post('/api/clickup/start', { id: t.id, project: where.value, text: words.value, pictures: b.pictures > 0 && pics.checked, ...(b.doing && b.doing !== t.status && move.checked && { status: b.doing }) });
+      cu.more.delete(t.id); closeSheet(); dispatchEvent(new Event('tickets-changed')); await follow(r.id, r.note);
+    } catch (e) { error.textContent = e.message; go.disabled = false; go.textContent = 'Start Claude'; }
+  } }, 'Start Claude');
+  openSheet(title, 'Claude asks you here before it changes files or runs commands.', h('div', { class: 'make' }, h('label', null, 'Folder', where), h('label', null, 'Message to Claude. Change it if you like.', words), b.pictures > 0 && picsRow, b.doing && b.doing !== t.status && moveRow, error, h('div', { class: 'acts' }, go, btn('Cancel', closeSheet))));
+  small(); (b.project ? go : where).focus();
+}
 
 function drawOne() {
   const t = find(cu.pick);
@@ -170,12 +248,12 @@ function drawOne() {
   const none = (x) => h('p', { class: 'sub' }, x);
   const body = !m ? none('Reading from ClickUp…') : m.error ? h('p', { class: 'bad' }, m.error) : side === 'text' ? (t.text ? pages([h('div', { class: 'words' }, t.text)]) : none('No description.')) : side === 'files' ? (m.files.length ? pages([h('div', { class: 'shots' }, m.files.map(file))]) : none('No pictures or files here. Pictures in comments are shown in the comments.')) : m.comments.length ? pages(m.comments.map(comment)) : none('No comments yet.');
   right.replaceChildren(h('div', { class: 'edit' },
-    h('div', { class: 'nums' }, h('span', { class: 'sub one' }, t.place, top && [' › ', h('button', { type: 'button', class: 'linkish', 'data-k': 'cu-up', onclick: () => choose(top.id, '') }, top.title)]), h('span', { class: 'tools' }, h('span', { class: `saved ${cu.bad ? 'bad' : ''}`, role: 'status' }, cu.note), safe(t.url) && h('a', { href: t.url, target: '_blank', rel: 'noreferrer', class: 'tinylink' }, 'Open in ClickUp'), btn('Delete', () => remove(t), { class: 'more flat tiny', 'data-k': 'cu-del' }))),
+    h('div', { class: 'nums' }, h('span', { class: 'sub one' }, t.place, top && [' › ', h('button', { type: 'button', class: 'linkish', 'data-k': 'cu-up', onclick: () => choose(top.id, '') }, top.title)]), h('span', { class: 'tools' }, h('span', { class: `saved ${cu.bad ? 'bad' : ''}`, role: 'status' }, cu.note), m?.chat && btn('Open chat', () => { location.hash = `session/${m.chat}`; }, { class: 'more flat tiny', 'data-k': 'cu-chat' }), h('button', { type: 'button', class: 'main-btn tiny', 'data-k': 'cu-start', onclick: () => startClaude(t) }, 'Start Claude'), safe(t.url) && h('a', { href: t.url, target: '_blank', rel: 'noreferrer', class: 'tinylink' }, 'Open in ClickUp'), btn('Delete', () => remove(t), { class: 'more flat tiny', 'data-k': 'cu-del' }))),
     text(t.title, 'Heading', (title, el) => save(t.id, { title }, el), { 'data-k': 'cu-title' }),
     h('div', { class: 'facts' }, fact('Status', statusBox(t)), fact('Assigned to', t.who.length ? [people(t.who), h('span', { class: 'one' }, t.who.length === 1 ? t.who[0] : t.who.map((x) => x.split(' ')[0]).join(', '))] : 'Nobody'), fact('Created by', t.by ? [face(t.by), h('span', { class: 'one' }, t.by)] : 'Not known', t.created > 0 && h('span', { class: 'sub nowrap' }, day(new Date(t.created).toLocaleDateString('en-CA')))),
       fact('Priority', pr), fact('Due date', due), fact('Tags', t.tags.map((x) => h('button', { type: 'button', class: 'chip', title: 'Remove this tag', onclick: () => save(t.id, { dropTag: x }) }, `${x} ×`)), tag))),
   h('div', { class: 'two' }, h('section', { class: 'col-box' }, h('h2', null, 'Sub tickets', s.length > 0 && h('span', { class: 'sub' }, ` ${s.length}`)), list('cu-subs', s, subRow, { empty: 'No sub tickets yet.' }), h('div', { class: 'subrow new' }, more)),
-    h('section', { class: 'col-box' }, seg, body)));
+    h('section', { class: 'col-box' }, seg, body, m && !m.error && side === 'comments' && writeNote(t))));
   for (const x of right.querySelectorAll('.fitlist')) x.lay();
   if (focus) right.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus();
 }

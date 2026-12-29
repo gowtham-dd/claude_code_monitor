@@ -116,6 +116,10 @@ Each question, summary or ticket draft is a short run of Claude's smallest model
 
 Select a ticket to see who it is assigned to, who created it, its sub tickets, comments, description and pictures. Select a picture to enlarge it, or a sub ticket to open it. You can change a ticket's heading, status, priority, due date, tags and sub tickets here. Each change is saved in ClickUp at once; for text, when you press Enter or leave the box. **New ticket** makes one and assigns it to you. **Delete** asks first, and then removes the ticket and its sub tickets for the whole team. ClickUp keeps deleted tickets in its Trash for a while. The page reads ClickUp again every minute while it is open. To move a ticket to another project, open it in ClickUp.
 
+**Comments:** write under the comments and press **Comment** (or Ctrl + Enter). Press **Reply** on a comment to answer it. Add files with **Attach files**, drop them on the box, or paste a screenshot. Your team sees comments at once. ClickUp does not let other programs put a file inside a comment, so the file is added to the ticket and the comment links to it. Files can be up to 100 MB, or less if your ClickUp plan allows less.
+
+**Start Claude** begins a chat about the ticket. It fills in the heading, description, open sub tickets, comments and up to 6 pictures. Check the message, choose the folder, and press **Start Claude**. If you tick the box, the ticket goes to in progress. The folder is remembered for next time, and **Open chat** on the ticket brings you back to the chat. You can also tell Jarvis: "start Claude on the checkout ticket".
+
 ## Talk to Claude
 
 Choose a project or chat in **To**, type, and press Enter.
@@ -153,6 +157,7 @@ Switch on **Alerts** and allow notifications in the browser. A pop-up appears wh
 - The Live page shows your conversations. Messages and step descriptions are read from Claude's files when needed, kept only in memory and never stored by this tool. The same goes for the search in old chats. Only the daily summaries are saved, in `data/days.json`. Keep this in mind when you share your screen.
 - Jarvis and the daily summary send parts of your chats to Claude, with the same account Claude Code uses. They are not saved as chats.
 - GitHub is only read, never changed. The monitor never sees your GitHub sign-in, and keeps what it reads only in memory. If you ask Jarvis about repos, repo names, commit titles and team members' GitHub names are sent to Claude with your question.
+- **Start Claude** sends the ticket's text, comments and pictures to Claude, with the same account. Which chat and folder belong to a ticket is saved in `data/ticket-chats.json`.
 - For the bell, the monitor reads Anthropic's public help pages (support.claude.com) and the Claude Code change list on GitHub. It sends nothing about you. The notes are saved in `data/news.json`.
 - Voice is off until you turn it on, and uses only voices installed on this PC.
 - It never sees your Claude login. The page only opens on this PC and needs the private key in `data/token`. Anyone with that key can give Claude tasks on this PC, so keep it and the start link private.

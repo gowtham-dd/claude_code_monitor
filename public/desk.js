@@ -157,6 +157,8 @@ export function tell(msg, bad = true) {
   if (!bad) { hint.textContent = msg; told = setTimeout(() => { told = 0; drawTargets(); }, 12_000); }
 }
 export function aim(id, label) { target = id ? { kind: 'chat', id, label } : { kind: 'jarvis', id: '' }; drawTargets(); }
+/** Shows a chat that was just started somewhere else. */
+export async function follow(id, note = '') { target = { kind: 'chat', id, label: 'Your chat', starting: true }; sent.pick = id; if (!/^(#live)?$/.test(location.hash)) location.hash = 'live'; await refresh(); await update(); if (note) tell(note); }
 /** Opens the message box for a chat from another page. */
 export function continueChat(id, label) { aim(id, label); location.hash = 'live'; setTimeout(() => text.focus(), 300); }
 export const takePick = (active) => { const id = sent.pick; if (id && active.some((s) => s.id === id)) { sent.pick = null; return id; } return null; };

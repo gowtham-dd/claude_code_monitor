@@ -17,7 +17,8 @@ import { Watch, spending } from './lib/watch.js';
 import { Hook } from './lib/hook.js';
 import { GitHub } from './lib/github.js';
 import { Repos } from './lib/repos.js';
-import { ClickUp } from './lib/clickup.js';
+import { ClickUp, pickStatus, plainName } from './lib/clickup.js';
+import { readFile, writeFile } from './lib/store.js';
 import { Orders, isQuestion } from './lib/orders.js';
 import { Jarvis, dayNotes, turnsBetween } from './lib/jarvis.js';
 import { Search } from './lib/search.js';
@@ -36,12 +37,16 @@ const equal = (v, want) => {
   const a = Buffer.from(String(v ?? '')), b = Buffer.from(want);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
-async function body(req, max) {
+async function bytes(req, max, tooMuch = 'That is too long.') {
   const parts = [];
   let size = 0;
-  for await (const c of req) { size += c.length; if (size > max) throw fail(413, 'That is too long.'); parts.push(c); }
+  for await (const c of req) { size += c.length; if (size > max) throw fail(413, tooMuch); parts.push(c); }
+  return Buffer.concat(parts);
+}
+async function body(req, max) {
   let o;
-  try { o = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { /* below */ }
+  const b = await bytes(req, max);
+  try { o = JSON.parse(b.toString('utf8')); } catch { /* below */ }
   if (!o || typeof o !== 'object') throw fail(400, 'Bad request');
   return o;
 }
@@ -277,7 +282,31 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   // What the page may ask for. Only new chats, messages, and answers to Claude's own questions.
   const statusesOf = async (lists) => Object.fromEntries(await Promise.all(lists.map(async (l) => [l, await clickup.namesOf(l)])));
   const ticketing = async (run) => { try { return await run(); } catch (e) { throw fail(409, e.message); } };
+  // Which chat was started from a ticket, and in which folder a ticket was worked on.
+  const linkFile = path.join(dataDir, 'ticket-chats.json'), links = readFile(linkFile, { chats: {}, folders: {} });
+  const link = (kind, id, value) => { delete links[kind][id]; links[kind] = Object.fromEntries([...Object.entries(links[kind]), [id, value]].slice(-400)); writeFile(linkFile, links); };
+  const chatOf = (id) => { const c = links.chats[id]; return c && !bin.ids().has(c) && (tasks.has(c) || q.sessionPlace(db, c)) ? c : null; };
+  /** The folder used before for this ticket or its main ticket, or one with the same name, or the last one used in this ClickUp project. */
+  function folderFor(id) {
+    const t = clickup.get(id), all = projects(), up = t.parent && clickup.known.get(t.parent), before = (x) => all.find((p) => p === links.folders[x]);
+    const words = plainName(`${up?.title ?? ''} ${t.title}`).split(' ').filter((x) => x.length > 3 && !/^\d+$/.test(x)), named = all.filter((p) => { const n = plainName(path.basename(p)).split(' '); return words.some((x) => n.includes(x)); });
+    return before(id) ?? (t.parent && before(t.parent)) ?? (named.length === 1 ? named[0] : null) ?? before(t.list) ?? null;
+  }
   const actions = {
+    /** Starts a chat about a ticket. text: what you edited on the page. more: extra wishes, when Jarvis starts it. */
+    '/api/clickup/start': (b) => ticketing(async () => {
+      const id = String(b.id), project = projects().find((p) => p === b.project), t = clickup.get(id), notes = [];
+      if (!project) throw new Error('Choose a folder first.');
+      const { text, pictures } = await clickup.brief(id), said = typeof b.text === 'string' ? b.text.trim() : [text, b.more].filter(Boolean).join('\n\n');
+      if (!said) throw new Error('Type a message first.');
+      const got = b.pictures === false ? [] : (await Promise.all(pictures.map((k) => clickup.picture(k).then((p) => (p.data.length > 3_500_000 ? clickup.picture(k, true) : p)).catch(() => null)))).filter((p) => p && p.data.length <= 3_500_000);
+      if (b.pictures !== false && got.length < pictures.length) notes.push(`${pictures.length - got.length} of ${pictures.length} pictures could not be read.`);
+      const chat = tasks.start({ project, text: said, images: got });
+      link('chats', id, chat); for (const x of [id, t.list]) link('folders', x, project);
+      if (typeof b.status === 'string' && b.status !== t.status) try { await clickup.change(id, { status: b.status }); } catch (e) { notes.push(`The status was not changed: ${e.message}`); }
+      return { id: chat, note: notes.join(' ') };
+    }),
+    '/api/clickup/comment': (b) => ticketing(async () => { await clickup.comment(String(b.id), b.text, { files: (Array.isArray(b.files) ? b.files : []).slice(0, 10).map(String), reply: b.reply == null ? null : String(b.reply) }); return { ok: true }; }),
     async '/api/task'(b) {
       const text = typeof b.text === 'string' ? b.text.trim() : '';
       if (!text) throw fail(400, 'Type a message first.');
@@ -373,7 +402,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     return { chats, removed: bin.list().map(({ id, title }) => ({ id, title })), projects: projects(), board, people, problem };
   }
   const use = (p) => async (b) => actions[p](b);
-  const orders = new Orders({ jarvis, clickup, world, act: { task: use('/api/task'), stop: use('/api/stop'), end: use('/api/end'), mark: use('/api/chats/mark'), remove: use('/api/remove'), restore: use('/api/restore'), quit: use('/api/quit') } });
+  const orders = new Orders({ jarvis, clickup, world, act: { task: use('/api/task'), ticket: use('/api/clickup/start'), folder: folderFor, stop: use('/api/stop'), end: use('/api/end'), mark: use('/api/chats/mark'), remove: use('/api/remove'), restore: use('/api/restore'), quit: use('/api/quit') } });
   const shown = (p) => p.steps.map(({ label, lines, error, ask, danger }) => ({ label, lines, error, ask, danger }));
 
   /** Sends the answer to the page word by word, one JSON object per line. */
@@ -459,6 +488,10 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
       if (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site'])) return end(403, 'Wrong site');
       if (req.method === 'POST') {
         // Browsers always name the page that sent a POST. It must be this one.
+        if (req.headers.origin === url.origin && url.pathname === '/api/clickup/attach' && req.headers['content-type'] === 'application/octet-stream') {
+          const data = await bytes(req, 100 * 1024 * 1024, 'This file is over 100 MB. Add it in ClickUp.');
+          return json(await ticketing(() => clickup.attach(url.searchParams.get('id') ?? '', url.searchParams.get('name'), data)));
+        }
         if (req.headers.origin !== url.origin || req.headers['content-type'] !== 'application/json') return end(403, 'Wrong origin');
         if (url.pathname === '/api/jarvis') return await answer(req, res);
         const act = Object.hasOwn(actions, url.pathname) && actions[url.pathname];
@@ -485,7 +518,8 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
           return r ? json(r) : end(404, 'That repo is not in the list.');
         }
         case '/api/clickup': return json(await ticketing(() => clickup.board(url.searchParams.has('refresh'))));
-        case '/api/clickup/ticket': return json(await ticketing(() => clickup.detail(id)));
+        case '/api/clickup/ticket': return json(await ticketing(async () => ({ ...await clickup.detail(id), chat: chatOf(id) })));
+        case '/api/clickup/brief': return json(await ticketing(async () => { const { text, pictures } = await clickup.brief(id), t = clickup.get(id), all = await clickup.statusOf(t.list); return { text, pictures: pictures.length, project: folderFor(id), projects: projects(), doing: pickStatus(all, 'doing') ?? null }; }));
         case '/api/clickup/picture': {
           const p = await ticketing(() => clickup.picture(id, url.searchParams.has('small')));
           res.setHeader('Cache-Control', 'private, max-age=86400');

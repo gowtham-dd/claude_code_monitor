@@ -339,3 +339,10 @@ nav a{gap:5px;padding:0 7px}#headline{font-size:14px}nav .hero{width:28px;height
 .tk-cols{flex:1;min-height:0;display:grid;gap:20px}.tk-cols.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tk-cols>section{display:flex;flex-direction:column;gap:5px;min-height:0;min-width:0}
 .tk-head{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:28px}.tk-head h3{margin:0;font-size:14px;white-space:nowrap}.tk-all{height:26px;font-size:12px;padding:1px 4px;width:104px}
 .tk-line{display:flex;gap:8px;align-items:center;padding:3px 6px;border-radius:8px;font-size:14px}.tk-line input:not([type]){flex:1}.tk-line>span{flex:1;min-width:0;display:grid}.tk-line.there{min-height:32px;border-bottom:1px solid var(--line);border-radius:0}.tk-line.changed{background:#fff6dd}.tk-line .sub{font-size:12px}.tk select.small-status{width:104px;flex:none}
+
+/* Writing a comment, and starting Claude from a ticket */
+.comment .answer{margin-left:auto;font-size:13px}.say-box{flex:none;display:grid;gap:6px;margin-top:auto;border:1px solid var(--axis);border-radius:10px;padding:5px 7px;background:#fff;min-width:0}.say-box:focus-within{border-color:var(--blue)}.say-box.drop{background:#eef4fd;border-style:dashed}
+.say-box textarea{font:inherit;font-size:14px;line-height:1.4;color:inherit;border:0;outline:0;background:none;resize:none;flex:1;min-width:0;padding:3px 2px;field-sizing:content;max-height:88px;overflow:auto}.say-line{display:flex;gap:7px;align-items:end;min-width:0;font-size:13px}.say-line>button{flex:none}
+.say-line .chip{display:inline-flex;gap:4px;flex:0 1 auto;min-width:34px;cursor:pointer;font-size:12px;padding:1px 9px;overflow:hidden}.say-line .chip .one{min-width:0}
+.make textarea.long{height:min(300px,38dvh);overflow:auto;line-height:1.45}.make label.tick{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)}.make label.tick input{width:16px;height:16px}
+.say-line .chip.to{flex:none;max-width:160px}
