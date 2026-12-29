@@ -2,6 +2,7 @@
 import { h, get, folder, num, plural, when, cap, describe, showTip, hideTip, STATES } from './app.js';
 import { list, goTo, openSheet, closeSheet } from './fit.js';
 import { post, tell } from './desk.js';
+import { heading, anger } from './team.js';
 
 const pc = (x) => (x > 0 && x < 0.01 ? 'under 1%' : `${Math.round(x * 100)}%`);
 const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : num(n));
@@ -80,8 +81,8 @@ export async function tokensPage(redraw) {
   const label = { hour: 'in the last hour', day: 'today', week: 'in the last 7 days' }[view.period];
   const alerts = d.warnings.filter((w) => w.level === 'alert').length;
   return [
-    h('section', { class: 'card' }, h('div', { class: 'head' }, h('div', { class: 'title' }, h('h1', null, 'Tokens'), h('p', { class: 'sub' }, 'What uses your Claude limits. Shares are estimates.')),
-      h('div', { class: 'stats' }, d.normal?.day && st(pc(d.today / d.normal.day), 'of a usual day, so far today'), st(num(d.replies), `Claude replies ${label}`), st(num(alerts), alerts === 1 ? 'unusual thing now' : 'unusual things now')), seg('period', [['hour', 'Last hour'], ['day', 'Today'], ['week', '7 days']]))),
+    h('section', { class: 'card band' }, h('div', { class: 'head' }, heading('hulk', 'Tokens', h('p', { class: 'sub' }, 'What uses your Claude limits. Shares are estimates.')), d.normal?.day && anger(d.today / d.normal.day),
+      h('div', { class: 'stats' }, st(num(d.replies), `Claude replies ${label}`), st(num(alerts), alerts === 1 ? 'unusual thing now' : 'unusual things now')), seg('period', [['hour', 'Last hour'], ['day', 'Today'], ['week', '7 days']]))),
     h('div', { class: 'grow halves tokens' },
       h('section', { class: 'card grow2' }, h('div', { class: 'head' }, h('h2', null, 'Who uses the most'), h('div', { class: 'legend' }, PARTS.map(([, l, c]) => h('span', null, h('i', { style: `background:${c}` }), l.split(':')[0])))), list('tk-chats', rows, chat, { empty: `No chats ${label}.` })),
       h('section', { class: 'card grow2' }, h('div', { class: 'head' }, h('h2', null, view.side === 'warnings' ? 'Warnings' : 'Removed chats'), seg('side', [['warnings', `Warnings (${d.warnings.length})`], ['removed', `Removed (${d.removed.length})`]])),

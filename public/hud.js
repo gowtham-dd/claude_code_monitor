@@ -5,7 +5,8 @@ import { list, pages, openSheet, goTo } from './fit.js';
 import { keepFresh } from './github.js';
 import * as desk from './desk.js';
 import { makeTickets } from './tickets.js';
-import { ask, openJarvis } from './jarvis.js';
+import { openJarvis } from './jarvis.js';
+import { pic, heroOf, HEROES, drawTeam } from './team.js';
 import { endChat, stopAgent } from './tokens.js';
 
 const $ = (s) => document.querySelector(s);
@@ -36,21 +37,23 @@ export function say(text, force = false) {
 export const hush = () => { window.speechSynthesis?.cancel(); talking = false; mood(); };
 
 // ---- chats around the globe
+const was = new Map(); // the hero each chat had, so that a change can be shown
 function node(s) {
+  const k = heroOf(s), swap = was.has(s.id) && was.get(s.id) !== k; was.set(s.id, k);
   const subs = s.subs.filter((a) => a.state === 'running');
-  return h('div', { class: 'spot' }, h('button', { type: 'button', class: `node ${s.state}`, 'data-s': s.id, 'data-k': `n${s.id}`, 'aria-pressed': String(live.pick === s.id), title: `${s.title}\n${s.project ?? ''}${s.repo?.name ? `\nGitHub: ${s.repo.name}` : ''}`, onclick: () => pick(live.pick === s.id ? '' : s.id) },
-    h('span', { class: 'state' }, h('span', { class: `dot ${s.state}` }), h('span', { class: 'one' }, STATES[s.state] ?? 'Open'), s.since && h('span', { class: 'sub' }, tick(s.since))),
+  return h('div', { class: 'spot' }, h('button', { type: 'button', class: `node ${s.state}`, 'data-s': s.id, 'data-k': `n${s.id}`, 'aria-pressed': String(live.pick === s.id), style: `--hero:${HEROES[k][1]}`, title: `${HEROES[k][0]}: ${HEROES[k][2]}\n${s.title}\n${s.project ?? ''}${s.repo?.name ? `\nGitHub: ${s.repo.name}` : ''}`, onclick: () => pick(live.pick === s.id ? '' : s.id) },
+    h('span', { class: `disc ${swap ? 'swap' : ''}` }, pic(k)), h('span', { class: 'state' }, h('span', { class: `dot ${s.state}` }), h('span', { class: 'one' }, STATES[s.state] ?? 'Open'), s.since && h('span', { class: 'sub' }, tick(s.since))),
     h('strong', null, s.title), h('span', { class: 'one' }, h('em', { title: s.repo?.name ?? s.project }, s.repo?.label ?? folder(s.project)), ` · ${desk.warned(s.id) ?? (s.state === 'idle' ? 'Finished' : doing(s))}`)),
   subs.length > 0 && h('div', { class: 'subs' }, subs.slice(0, 2).map((a) => {
     const step = s.steps.filter((x) => x.agent === a.id).at(-1);
-    return h('span', { class: 'chip one', 'data-a': a.id, title: a.description }, h('strong', null, cap(a.type || 'Subagent')), ` ${step ? describe(step.name, step.label) : a.description || 'Thinking'}`);
+    return h('span', { class: 'chip one', 'data-a': a.id, title: a.description }, pic('ant'), h('strong', null, cap(a.type || 'Subagent')), ` ${step ? describe(step.name, step.label) : a.description || 'Thinking'}`);
   }), subs.length > 2 && h('span', { class: 'chip' }, `and ${subs.length - 2} more subagents`)));
 }
 
 function place() {
   const stage = $('#stage'), w = stage.clientWidth, ht = stage.clientHeight;
   if (!w || !ht) return;
-  const cardW = Math.max(170, Math.min(250, w * 0.26)), inner = w - 2 * cardW;
+  const cardW = Math.max(170, Math.min(272, w * 0.29)), inner = w - 2 * cardW;
   stage.style.setProperty('--card', `${cardW}px`);
   const r = Math.max(60, Math.min(inner * 0.36, ht * 0.35));
   globe.size(w, ht, r);
@@ -75,7 +78,7 @@ function place() {
     for (const k of kids) { const f = kids.length < 2 ? 0 : Math.abs((k.offsetTop + k.offsetHeight / 2) / ht - 0.5) * 2; k.style.transform = `translateX(${-sign * bend * f * f}px)`; }
   }
   const box = stage.getBoundingClientRect();
-  globe.connect(shown.map((s, i) => { const b = stage.querySelector(`[data-s="${s.id}"]`).getBoundingClientRect(); return { id: s.id, state: s.state, x: (i < half ? b.left : b.right) - box.left, y: b.top + b.height / 2 - box.top }; }));
+  globe.connect(shown.map((s, i) => { const b = stage.querySelector(`[data-s="${s.id}"]`).getBoundingClientRect(); return { id: s.id, state: s.state, color: HEROES[heroOf(s)][1], x: (i < half ? b.left : b.right) - box.left, y: b.top + b.height / 2 - box.top }; }));
 }
 
 function flashes() {
@@ -140,7 +143,7 @@ async function loadLimits(force) {
 }
 function drawLimits() {
   const d = usage;
-  $('#limits').replaceChildren(h('div', { class: 'head' }, h('h2', null, 'Claude limits'), h('button', { type: 'button', class: 'linkish', onclick: () => loadLimits(true) }, 'Refresh')),
+  $('#limits').replaceChildren(h('div', { class: 'head' }, h('h2', { class: 'with-pic' }, pic('panther'), 'Claude limits'), h('button', { type: 'button', class: 'linkish', onclick: () => loadLimits(true) }, 'Refresh')),
     ...(d?.error ? [h('p', { class: 'bad' }, d.error)] : []), ...(!d ? [h('p', { class: 'sub' }, 'Checking…')] : []),
     ...(d?.limits ?? []).slice(0, 4).map((l) => {
       const level = l.used >= 90 ? 'out' : l.used >= 75 ? 'low' : '';
@@ -149,10 +152,11 @@ function drawLimits() {
     }));
 }
 export function drawToday(day) {
+  chatsToday = day.length;
   const by = new Map();
   for (const r of day) { const k = folder(r.project); by.set(k, (by.get(k) ?? 0) + r.written); }
   const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 2), max = top[0]?.[1] || 1;
-  $('#today').replaceChildren(h('h2', null, 'Today'),
+  $('#today').replaceChildren(h('h2', { class: 'with-pic' }, pic('widow'), 'Today'),
     h('div', { class: 'stats' }, h('div', { class: 'stat' }, h('b', null, num(day.length)), h('span', null, day.length === 1 ? 'chat' : 'chats')), h('div', { class: 'stat' }, h('b', null, short(day.reduce((n, r) => n + r.written, 0))), h('span', null, 'tokens written'))),
     h('div', { class: 'mini' }, top.map(([k, v]) => [h('div', { class: 'nums' }, h('span', { class: 'one' }, k), h('span', { class: 'sub' }, short(v))), h('div', { class: 'meter thin' }, h('i', { style: `width:${(v / max) * 100}%` }))])),
     h('button', { type: 'button', class: 'main-btn', 'data-k': 'summary', onclick: () => summary('today') }, 'Daily summary'));
@@ -166,7 +170,7 @@ export async function summary(day, make = false) {
   const show = (sub, body, extra = []) => openSheet(`${title}: summary`, sub, body, [...pickDay, ...extra]);
   const note = (t, ...more) => h('div', { class: 'middle-note' }, h('p', null, t), ...more);
   const go = (label) => h('button', { type: 'button', class: 'main-btn', onclick: () => summary(day, true) }, label);
-  if (make || making === day) show('Claude is reading your chats', note('Writing your summary. This takes about a minute.', h('span', { class: 'busy' })));
+  if (make || making === day) show('Claude is reading your chats', h('div', { class: 'middle-note' }, pic('widow', 'big-hero'), h('p', null, 'Writing your summary. This takes about a minute.'), h('span', { class: 'busy' })));
   if (making) { if (making !== day) show('', note('Another summary is still being written. Please wait a moment.')); return; }
   let s;
   if (make) making = day;
@@ -184,7 +188,6 @@ export async function summary(day, make = false) {
 addEventListener('sheetclosed', hush);
 
 // ---- asking Jarvis
-const chips = () => h('div', { class: 'chips' }, [['What is waiting for me?'], ['What are my open tickets?'], ['Daily summary', () => summary('today')]].map(([t, go]) => h('button', { type: 'button', class: 'more flat', onclick: go ?? (() => ask(t)) }, t)));
 /** The globe shows when Jarvis is thinking. */
 export function think(on) { thinking = on; mood(); }
 
@@ -193,12 +196,14 @@ function headline(a) {
   const n = (st) => a.filter((s) => s.state === st).length;
   if (!a.length) return 'No Claude chats are open';
   const need = n('needs-you'), work = a.length - need - n('idle'), idle = n('idle');
-  return `${plural(a.length, 'chat')}: ${[need && `${need} ${need === 1 ? 'needs' : 'need'} your answer`, work && `${work} working`, idle && `${idle} waiting for you`].filter(Boolean).join(', ')}`;
+  return `${plural(a.length, 'chat')}: ${[need && `${need} ${need === 1 ? 'needs' : 'need'} you`, work && `${work} working`, idle && `${idle} done`].filter(Boolean).join(', ')}`;
 }
+const team = () => drawTeam($('#reply'), { active: data.active, alerts: desk.hotCount(), left: usage?.limits?.length ? Math.min(...usage.limits.map((l) => l.left)) : null, chats: chatsToday });
+let chatsToday = 0;
 export function draw() {
   const focus = document.activeElement?.dataset?.k;
   $('#headline').textContent = headline(data.active);
-  mood(); place(); drawRight();
+  mood(); team(); place(); drawRight();
   if (focus && document.activeElement === document.body) document.querySelector(`#hud [data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 let updating = null, again = false;
@@ -217,7 +222,6 @@ async function updateNow() {
   if (live.pick && !data.active.some((s) => s.id === live.pick)) live.pick = '';
   draw(); flashes();
 }
-$('#reply').append(chips());
 drawLimits();
 $('#core').addEventListener('click', () => { pick(''); openJarvis(); });
 new ResizeObserver(() => { if (!$('#hud').hidden) place(); }).observe($('#stage'));

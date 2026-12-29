@@ -59,7 +59,7 @@ export class Globe {
     for (const l of this.links) {
       const c = this.curve(l), busy = l.state === 'working';
       g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(...c.slice(2));
-      g.strokeStyle = busy ? '#257de0' : l.state === 'needs-you' || l.state === 'quiet' ? '#d99a10' : '#bfc6d0';
+      g.strokeStyle = busy ? l.color ?? '#257de0' : l.state === 'needs-you' || l.state === 'quiet' ? '#d99a10' : '#bfc6d0';
       g.lineWidth = 1.8; g.setLineDash(busy ? [3, 7] : []); g.lineCap = 'round'; g.lineDashOffset = this.still.matches ? 0 : -t / 55; g.stroke();
     }
     g.setLineDash([]);
@@ -85,7 +85,12 @@ export class Globe {
     const ring = (k, width, from, len, c, alpha = 1) => { g.globalAlpha = alpha; g.strokeStyle = c; g.lineWidth = width; g.beginPath(); g.arc(x, y, r * k, from, from + len); g.stroke(); };
     g.lineCap = 'butt';
     ring(1.07, 1.2, 0, TAU, '#a9cdf6');
-    for (let i = 0; i < 3; i++) ring(1.13, 5, this.spin + (i * TAU) / 3, 1.25, color, 0.75);
+    // Ten coils with copper windings, like the reactor in Iron Man's chest
+    for (let i = 0; i < 10; i++) {
+      const a = this.spin * 0.5 + (i * TAU) / 10, lit = this.mode === 'ready' ? 1 : 0.6 + 0.4 * Math.sin(t / 260 + i * 1.257);
+      ring(1.135, r * 0.095, a, 0.44, '#1a1c2c', 0.9); ring(1.135, r * 0.066, a + 0.02, 0.4, '#e4f6ff'); ring(1.135, r * 0.066, a + 0.02, 0.4, color, 0.35 + 0.5 * lit);
+      for (const o of [0.1, 0.22, 0.34]) ring(1.135, r * 0.095, a + o - 0.014, 0.028, '#c98a4b');
+    }
     for (let i = 0; i < 2; i++) ring(1.2, 1.8, -this.spin * 1.6 + i * Math.PI, 2.1, color, 0.45);
     g.globalAlpha = 0.5; g.lineWidth = 1; g.strokeStyle = '#7fb2ee'; g.beginPath();
     for (let i = 0; i < 72; i++) { const a = (i / 72) * TAU, o = i % 6 ? 1.245 : 1.27; g.moveTo(x + Math.cos(a) * r * 1.225, y + Math.sin(a) * r * 1.225); g.lineTo(x + Math.cos(a) * r * o, y + Math.sin(a) * r * o); }

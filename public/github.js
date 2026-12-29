@@ -1,6 +1,7 @@
 // The GitHub page, and the small GitHub box on the Live screen.
 import { h, get, folder, num, plural, when, showTip, hideTip } from './app.js';
 import { list, goTo } from './fit.js';
+import { heading, web, pic } from './team.js';
 
 const $ = (s) => document.querySelector(s);
 let data = null, asked = 0, loading = null;
@@ -24,7 +25,7 @@ const did = (p) => `${DID[p.kind] ?? 'changed'} ${p.branch}`;
 const out = (url, text, cls) => (/^https:\/\/github\.com\//.test(url ?? '') ? h('a', { href: url, target: '_blank', rel: 'noreferrer', class: cls }, text) : h('span', { class: cls }, text));
 
 // ---- the calendar: one colour, darker means more
-const SHADES = ['#e6ebf2', '#b6d5f8', '#7fb2ee', '#3f8fe3', '#1757ac'];
+const SHADES = ['#e8eaef', '#f6c3c3', '#ea8686', '#d3444b', '#8f1119'];
 const shadeOf = (n, max) => (n ? SHADES[Math.min(4, Math.ceil((n / max) ** 0.6 * 4))] : SHADES[0]);
 function calendar(days, weeks, cell) {
   const first = new Date(`${days[0].date}T00:00`).getDay();
@@ -68,7 +69,7 @@ export function drawBox() {
   const d = data, now = `${d?.at} ${d?.error} ${new Date().getDate()}`;
   if (box.shown === now) return; // nothing new to draw
   box.shown = now;
-  const head = h('div', { class: 'head' }, h('h2', null, 'GitHub'), h('a', { href: '#github', class: 'tinylink' }, 'Open'));
+  const head = h('div', { class: 'head' }, h('h2', { class: 'with-pic' }, pic('spider'), 'GitHub'), h('a', { href: '#github', class: 'tinylink' }, 'Open'));
   if (!d?.days) return box.replaceChildren(head, h('p', { class: d?.error ? 'bad small' : 'sub small' }, d?.error ?? 'Checking…'));
   box.replaceChildren(head, h('p', { class: 'small' }, h('strong', null, num(week(d.days))), ` ${week(d.days) === 1 ? 'contribution' : 'contributions'} in the last 7 days`), strip(d.days));
 }
@@ -86,12 +87,12 @@ function local(l) {
 export async function githubPage(redraw) {
   if (!data?.repos && (loading || !data)) {
     load().then(() => { if (location.hash === '#github') redraw(); });
-    return [h('h1', null, 'GitHub'), h('div', { class: 'middle-note' }, h('span', { class: 'busy' }), h('p', null, 'Reading your repos from GitHub. The first time takes about 15 seconds.'))];
+    return [h('h1', { class: 'comic' }, 'GitHub'), h('div', { class: 'middle-note' }, pic('spider', 'big-hero'), h('span', { class: 'busy' }), h('p', null, 'Reading your repos from GitHub. The first time takes about 15 seconds.'))];
   }
   if (Date.now() - asked > 60_000) await load();
   const d = data;
   const refresh = h('button', { type: 'button', class: 'more flat', 'data-k': 'gh-refresh', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; gh.detail.clear(); await load(true); redraw(); } }, 'Refresh');
-  if (!d?.repos) return [h('div', { class: 'head' }, h('h1', null, 'GitHub'), refresh), h('p', { class: 'warnbox', role: 'alert' }, d?.error ?? 'GitHub did not answer.')];
+  if (!d?.repos) return [h('div', { class: 'head' }, h('h1', { class: 'comic' }, 'GitHub'), refresh), h('p', { class: 'warnbox', role: 'alert' }, d?.error ?? 'GitHub did not answer.')];
   const rows = d.repos.filter((r) => gh.scope === 'all' || r.me || r.local || r.chats.length);
   // Repos with an open chat first, then the latest push.
   const sorted = [...rows].sort((a, b) => (b.chats.length > 0) - (a.chats.length > 0) || (b.last?.at ?? b.pushed) - (a.last?.at ?? a.pushed));
@@ -127,9 +128,9 @@ export async function githubPage(redraw) {
   const st = (v, l) => h('div', { class: 'stat' }, h('b', null, v), h('span', null, l));
   const run = streak(d.days), cell = innerHeight < 640 ? 9 : 11;
   return [
-    h('section', { class: 'card hubtop' }, h('div', { class: 'hubinfo' }, h('div', { class: 'head' }, h('h1', null, 'GitHub'), refresh), h('p', { class: 'sub' }, `Signed in as ${d.login}. Checked ${ago(d.at)}.`), d.error && h('p', { class: 'bad small' }, d.error),
+    h('section', { class: 'card hubtop band' }, h('div', { class: 'hubinfo' }, h('div', { class: 'head' }, heading('spider', 'GitHub', h('p', { class: 'sub' }, `Signed in as ${d.login}. Checked ${ago(d.at)}.`)), refresh), d.error && h('p', { class: 'bad small' }, d.error),
       h('div', { class: 'stats' }, st(num(d.total), 'contributions in a year'), st(num(week(d.days)), 'last 7 days'), st(run ? plural(run, 'day') : '0', 'in a row'))),
-    h('div', { class: 'cal' }, calendar(d.days, 53, cell), h('div', { class: 'legend' }, h('span', { class: 'why', title: 'Work on other branches, such as develop, is counted when it is merged into the main branch.' }, 'GitHub counts commits once they reach the main branch.'), 'Less', SHADES.map((c) => h('i', { style: `background:${c}` })), 'More'))),
+    web(d.days), h('div', { class: 'cal' }, calendar(d.days, 53, cell), h('div', { class: 'legend' }, h('span', { class: 'why', title: 'Work on other branches, such as develop, is counted when it is merged into the main branch.' }, 'GitHub counts commits once they reach the main branch.'), 'Less', SHADES.map((c) => h('i', { style: `background:${c}` })), 'More'))),
     h('div', { class: 'grow halves' }, left, right),
   ];
 }

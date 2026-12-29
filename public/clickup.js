@@ -3,6 +3,7 @@ import { h, get, plural, when, store } from './app.js';
 import { list, goTo, openSheet, closeSheet, pages } from './fit.js';
 import { post } from './desk.js';
 import { confirm } from './tokens.js';
+import { heading, shield, pic } from './team.js';
 
 const cu = { data: null, show: '', list: '', sort: store.get('cu-order') ?? 'status', q: '', pick: '', side: '', more: new Map(), note: '', bad: false, busy: 0, loading: false };
 const PRIORITY = [[1, 'Urgent'], [2, 'High'], [3, 'Normal'], [4, 'Low']];
@@ -12,7 +13,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const day = (d) => new Date(`${d}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }) });
 const safe = (u) => /^https:\/\/app\.clickup\.com\//.test(u ?? '');
 const options = (rows, value, o) => { const s = h('select', o, rows.map(([v, l]) => h('option', { value: v }, l))); s.value = value ?? ''; return s; };
-let root = null, left, right, count, bar, timer, redrawAll = () => {};
+let root = null, plate, left, right, count, bar, timer, redrawAll = () => {};
 
 const find = (id) => { const t = cu.data?.tickets.find((x) => x.id === id); if (t) return t; for (const m of cu.more.values()) { const s = m.subs.find((x) => x.id === id); if (s) return s; } return undefined; };
 const subsOf = (id) => cu.more.get(id)?.subs.filter((t) => t.parent === id).sort((a, b) => a.created - b.created) ?? cu.data.tickets.filter((t) => t.parent === id).reverse();
@@ -60,6 +61,7 @@ function drawList() {
   let rows = here.filter((t) => !cu.show || t.status === cu.show).sort(ORDER[cu.sort] ?? ORDER.status);
   if (!find(cu.pick)) { cu.pick = rows[0]?.id ?? ''; cu.top = ''; }
   if (cu.sort === 'status') rows = rows.map((t, i) => (rows[i - 1]?.status === t.status ? t : { head: t.status, first: t, n: rows.filter((x) => x.status === t.status).length }));
+  plate.replaceChildren(shield(all));
   count.textContent = `${plural(all.length, 'ticket')} assigned to ${cu.data.me}. Checked ${when(cu.data.at)}.`;
   left.replaceChildren(list('cu-list', rows, row, { empty: f ? 'No ticket matches that search.' : 'No tickets here.' }));
   left.firstChild.lay();
@@ -243,9 +245,9 @@ export async function clickupPage(redraw) {
   if (!cu.data) {
     if (cu.error) { const m = cu.error; cu.error = ''; return [h('div', { class: 'head' }, h('h1', null, 'ClickUp'), btn('Try again', redraw)), h('p', { class: 'warnbox', role: 'alert' }, m)]; }
     cu.first ??= refresh().catch((e) => { cu.error = e.message; }).finally(() => { cu.first = null; if (location.hash === '#clickup') redraw(); });
-    return [h('h1', null, 'ClickUp'), h('div', { class: 'middle-note' }, h('span', { class: 'busy' }), h('p', null, 'Reading your tickets from ClickUp.'))];
+    return [h('h1', null, 'ClickUp'), h('div', { class: 'middle-note' }, pic('cap', 'big-hero'), h('span', { class: 'busy' }), h('p', null, 'Reading your tickets from ClickUp.'))];
   }
-  count = h('p', { class: 'sub one' }); left = h('section', { class: 'card grow2' }); right = h('section', { class: 'card grow2' });
+  plate = h('div'); count = h('p', { class: 'sub one' }); left = h('section', { class: 'card grow2' }); right = h('section', { class: 'card grow2' });
   const q = h('input', { type: 'search', placeholder: 'Search tickets', 'aria-label': 'Search tickets', 'data-k': 'cu-q' }); q.value = cu.q; q.addEventListener('input', () => { cu.q = q.value; goTo('cu-list', 0); drawList(); });
   bar = h('div', { class: 'picks', role: 'group', 'aria-label': 'Status' });
   const places = [...new Map(cu.data.tickets.map((t) => [t.list, t.place]))].sort((a, b) => a[1].localeCompare(b[1]));
@@ -257,5 +259,5 @@ export async function clickupPage(redraw) {
   clearInterval(timer);
   timer = setInterval(() => { if (!root.isConnected) clearInterval(timer); else if (!document.hidden) refresh(); }, 60_000);
   setTimeout(() => { drawList(); drawOne(); loadMore(cu.pick); if (Date.now() - cu.data.at > 45_000) refresh(); });
-  return [h('div', { class: 'head' }, h('div', { class: 'title' }, h('h1', null, 'ClickUp'), count), h('div', { class: 'bar' }, q, where, sort, again, h('button', { type: 'button', class: 'main-btn', 'data-k': 'cu-new', onclick: newTicket }, 'New ticket'))), bar, root];
+  return [h('div', { class: 'head band' }, heading('cap', 'ClickUp', count), plate, h('div', { class: 'bar' }, q, where, sort, again, h('button', { type: 'button', class: 'main-btn', 'data-k': 'cu-new', onclick: newTicket }, 'New ticket'))), bar, root];
 }

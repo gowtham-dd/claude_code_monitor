@@ -3,6 +3,7 @@ import { h, get, folder, live } from './app.js';
 import { pages } from './fit.js';
 import { say, hush, drawToday, pick, update } from './hud.js';
 import { ask, toggleJarvis } from './jarvis.js';
+import { pic } from './team.js';
 
 const $ = (s) => document.querySelector(s);
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
@@ -49,7 +50,7 @@ function card(info, a, where) {
     } catch (e) { error.textContent = e.message; for (const b of box.querySelectorAll('button')) b.disabled = false; }
   };
   const btn = (label, cls, onclick) => h('button', { type: 'button', class: cls, onclick }, label);
-  const top = (title) => h('div', { class: 'head' }, h('div', null, h('h2', null, title), h('p', { class: 'sub' }, where)), h('div', { class: 'filters' }, h('span', { class: 'sub count' }), btn('Decide later', 'more flat', () => { later = true; showNext(); })));
+  const top = (title) => h('div', { class: 'head' }, h('span', { class: 'stand' }, pic('fury')), h('div', { class: 'title' }, h('h2', null, title), h('p', { class: 'sub' }, where)), h('div', { class: 'filters' }, h('span', { class: 'sub count' }), btn('Decide later', 'more flat', () => { later = true; showNext(); })));
 
   if (a.tool === 'AskUserQuestion' && Array.isArray(a.input.questions)) {
     const parts = a.input.questions.map((q, n) => {
@@ -121,6 +122,7 @@ const form = $('#composer'), text = $('#say'), to = $('#to'), hint = $('#hint'),
 let desk = { warnings: [], asks: [], active: [], projects: [], notes: [], approvals: false };
 let target = { kind: 'jarvis', id: '' }; // or { kind: 'new' | 'chat', id, label }
 /** The unusual thing about a chat right now, if any. */
+export const hotCount = () => desk.warnings.filter((w) => w.level === 'alert').length;
 export const warned = (id) => desk.warnings.find((w) => w.session === id && w.level === 'alert')?.title;
 let listed = '';
 const sent = { pick: null };

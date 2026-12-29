@@ -5,6 +5,7 @@ import * as desk from './desk.js';
 import { say, hush, think, summary } from './hud.js';
 import { makeTickets } from './tickets.js';
 import { openTicket } from './clickup.js';
+import { pic } from './team.js';
 
 const box = document.querySelector('#jarvis');
 const all = []; // { q, a, steps, out, state: thinking | wait | done | error, plan }
@@ -26,7 +27,7 @@ function build() {
   const go = () => { const q = input.value.trim(); if (!q || running) return; input.value = ''; ask(q); };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   body = h('div', { class: 'talk-body' });
-  box.replaceChildren(h('div', { class: 'nums' }, h('h2', null, 'Jarvis'), h('span', { class: 'tools' }, h('span', { class: 'turns' }), btn('Close', closeJarvis))), body, h('div', { class: 'talk-in' }, input, h('button', { type: 'button', class: 'main-btn', onclick: go }, 'Send')));
+  box.replaceChildren(h('div', { class: 'nums' }, h('h2', { class: 'comic with-pic' }, pic('iron'), 'Jarvis'), h('span', { class: 'tools' }, h('span', { class: 'turns' }), btn('Close', closeJarvis))), body, h('div', { class: 'talk-in' }, input, h('button', { type: 'button', class: 'main-btn', onclick: go }, 'Send')));
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeJarvis(); });
 }
 

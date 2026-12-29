@@ -1,12 +1,13 @@
 import { list, goTo } from './fit.js';
 import { githubPage } from './github.js';
+import { heading, hammer, portal, pic, PAGE } from './team.js';
 
 const $ = (s) => document.querySelector(s);
 const view = $('#view'), tip = $('#tip');
 
 // All text goes in as text nodes, never as HTML.
 export function h(tag, props, ...kids) {
-  const svg = ['svg', 'g', 'rect', 'path', 'line', 'text'].includes(tag);
+  const svg = ['svg', 'g', 'circle', 'rect', 'path', 'line', 'text'].includes(tag);
   const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v == null || v === false) continue;
@@ -203,10 +204,11 @@ async function activityPage() {
     ['models', 'Models', () => tableList('act-models', ['Model', '#Replies', '#Input', '#Cache writes', '#Cache reads', '#Written'], d.models, (m) => [modelName(m.model), num(m.replies), short(m.input), short(m.cache_write), short(m.cache_read), short(m.written)])],
   ]);
   return [
-    h('div', { class: 'filters' },
+    h('div', { class: 'filters band' }, heading('thor', 'Activity'),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Period' }, [[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All']].map(([v, l]) => h('button', { type: 'button', 'data-k': `d${v}`, 'aria-pressed': String(saved.days === v), onclick: () => set('days', v) }, l))),
       (() => { const s = h('select', { 'aria-label': 'Project', 'data-k': 'project', onchange: (e) => set('project', e.target.value) }, h('option', { value: '' }, 'All projects'),
         d.allProjects.map((p) => h('option', { value: p }, d.allProjects.filter((q) => folder(q) === folder(p)).length > 1 ? p : folder(p)))); s.value = saved.project; return s; })(),
+      days.length > 1 && hammer(days.map((c) => c.parts.reduce((n, p) => n + p.value, 0))),
       h('p', { class: 'foot' }, `History starts on ${dayName(d.history_from, { day: 'numeric', month: 'long', year: 'numeric' })} and covers this PC only.`)),
     h('div', { class: 'head' }, h('div', { class: 'stats' }, stat(short(d.total.written), `Tokens Claude wrote ${range}`), stat(num(d.total.sessions), d.total.sessions === 1 ? 'Session' : 'Sessions'), stat(num(d.total.replies), 'Claude replies')), t && t.bar),
     t ? t.body : h('p', { class: 'empty' }, 'No Claude activity for this period and project.'),
@@ -226,7 +228,7 @@ async function sessionsPage() {
   fill();
   const input = h('input', { type: 'search', 'data-k': 'search', placeholder: 'Search title, folder or branch', 'aria-label': 'Search sessions', oninput: (e) => { search = e.target.value; goTo('sessions', 0); fill(); } });
   input.value = search;
-  return [h('div', { class: 'head' }, h('div', null, h('h1', null, 'Sessions'), h('p', { class: 'sub' }, `${plural(all.length, 'session')} saved`)), input), box];
+  return [h('div', { class: 'head band' }, heading('strange', 'Sessions', h('p', { class: 'sub' }, `${plural(all.length, 'session')} saved`)), all.length > 0 && portal(all.map((s) => s.last_ts)), input), box];
 }
 
 // ---- One session
@@ -266,7 +268,7 @@ async function sessionPage(id) {
   const wanted = s.turns.reduce((n, t) => n + t.steps.length, 0);
   if (st.fetched !== wanted) { st.fetched = wanted; get(`/api/labels?id=${id}`).then((l) => { st.labels = l; if (state === st && views.session === 'turns' && tab.body.isConnected) tab.show('turns'); }).catch(() => { st.fetched = false; }); }
   return [
-    h('div', { class: 'head' }, h('div', { class: 'title' }, h('h1', { class: 'one' }, s.title),
+    h('div', { class: 'head band' }, h('span', { class: 'stand' }, pic('strange')), h('div', { class: 'title' }, h('h1', { class: 'one' }, s.title),
       h('p', { class: 'sub one' }, h('a', { href: '#sessions' }, 'Sessions'), ' · ', [folder(s.project), s.branch, s.first_ts && `${when(s.first_ts)} to ${when(s.last_ts)}`].filter(Boolean).join(' · '), s.pr_url && [' · ', h('a', { href: s.pr_url, target: '_blank', rel: 'noreferrer' }, 'Pull request')])),
     s.removed ? h('p', { class: 'sub' }, 'Removed. Restore it on the Tokens page.') : control && h('div', { class: 'filters' }, s.open && h('button', { type: 'button', class: 'more flat', 'data-k': 'end', onclick: () => control.endChat({ ...s, mine: false }) }, 'End chat'), h('button', { type: 'button', class: 'more flat', 'data-k': 'remove', onclick: () => control.removeChat(s, () => { location.hash = 'sessions'; }) }, 'Remove'), h('button', { type: 'button', class: 'main-btn', 'data-k': 'continue', onclick: () => desk.continueChat(s.id, s.title) }, 'Send a message to this chat'))),
     h('div', { class: 'head' }, h('div', { class: 'stats' }, stat(short(s.written), 'Tokens written'), stat(dur(s.working_ms) || '0s', 'Working time'),
@@ -284,11 +286,13 @@ async function render({ live = false } = {}) {
   const page = { tokens: async () => (await import('./tokens.js')).tokensPage(() => render()), github: () => githubPage(() => render()), clickup: async () => (await import('./clickup.js')).clickupPage(() => render()), activity: activityPage, sessions: sessionsPage, session: () => sessionPage(id) }[name];
   if (live && name === 'clickup' && view.querySelector('.board')) return; // it keeps itself up to date, and you may be typing
   $('#hud').hidden = !!page; view.hidden = !page;
+  const enter = document.body.dataset.page !== name;
+  const dress = () => { document.body.dataset.page = name; document.body.dataset.hero = PAGE[name] ?? 'iron'; };
   for (const a of document.querySelectorAll('nav a')) {
     const on = a.hash === `#${name === 'session' ? 'sessions' : name}`;
     on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   }
-  if (!page) { $('#headline').hidden = false; document.title = 'Claude Monitor'; view.replaceChildren(); hideTip(); await hud?.update().catch(() => {}); return; }
+  if (!page) { dress(); $('#headline').hidden = false; document.title = 'Claude Monitor'; view.replaceChildren(); hideTip(); await hud?.update().catch(() => {}); return; }
   $('#headline').hidden = true;
   if (!live) view.classList.add('stale');
   let kids;
@@ -296,8 +300,10 @@ async function render({ live = false } = {}) {
   if (me !== seq) return;
   const focus = document.activeElement?.dataset?.k;
   const caret = document.activeElement?.selectionStart;
+  dress();
   view.replaceChildren(...kids.flat(9).filter(Boolean));
   view.classList.remove('stale');
+  if (enter) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); setTimeout(() => view.classList.remove('enter'), 900); }
   hideTip();
   layAll(view);
   if (focus) { const f = view.querySelector(`[data-k="${focus}"]`); f?.focus({ preventScroll: true }); if (caret != null && f?.setSelectionRange) f.setSelectionRange(caret, caret); }
