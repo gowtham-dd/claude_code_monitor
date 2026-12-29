@@ -26,7 +26,7 @@ test('Jarvis has no tools, saves nothing, streams, and remembers the last answer
 
 test('the summary is checked before it is shown', async () => {
   const s = await make().summary('today', 'x');
-  assert.equal(s.work.length, 1); assert.equal(s.work[0].done.length, 9); assert.deepEqual(s.work[0].done[0], { title: 'a', text: 'did it' });
+  assert.equal(s.work.length, 1); assert.equal(s.work[0].done.length, 6); assert.deepEqual(s.work[0].done[0], { title: 'a', text: 'did it' });
 });
 
 test('notes hold only the wanted chats and times, and stay under the limit', async () => {

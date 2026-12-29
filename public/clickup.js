@@ -16,7 +16,9 @@ const options = (rows, value, o) => { const s = h('select', o, rows.map(([v, l])
 let root = null, plate, left, right, count, bar, timer, redrawAll = () => {};
 
 const find = (id) => { const t = cu.data?.tickets.find((x) => x.id === id); if (t) return t; for (const m of cu.more.values()) { const s = m.subs.find((x) => x.id === id); if (s) return s; } return undefined; };
-const subsOf = (id) => cu.more.get(id)?.subs.filter((t) => t.parent === id).sort((a, b) => a.created - b.created) ?? cu.data.tickets.filter((t) => t.parent === id).reverse();
+/** Newest first, so what was added today is seen at once. */
+const subsOf = (id) => (cu.more.get(id)?.subs ?? cu.data.tickets).filter((t) => t.parent === id).sort((a, b) => b.created - a.created);
+const isNew = (t) => t.created >= new Date().setHours(0, 0, 0, 0);
 /** A subtask of a ticket that is not yours is shown on its own. */
 const tops = () => { const ids = new Set(cu.data.tickets.map((t) => t.id)); return cu.data.tickets.filter((t) => !t.parent || !ids.has(t.parent)); };
 const statusRank = (t) => { const all = cu.data.statuses[t.list] ?? [], i = all.findIndex((s) => s.name === t.status); return ['open', 'custom', 'done', 'closed'].indexOf(t.type) * 100 + Math.max(i, 0); };
@@ -46,10 +48,11 @@ const people = (names) => h('span', { class: 'people' }, names.slice(0, 3).map(f
 function row(t) {
   // A status heading stays with its first ticket, so it is never left alone at the end of a page.
   if (t.head) return h('div', null, h('div', { class: 'group' }, badge(t.first.list, t.head), h('span', { class: 'sub' }, String(t.n))), row(t.first));
-  const s = subsOf(t.id);
+  // Until a ticket is opened, only the sub tickets assigned to you are known.
+  const s = subsOf(t.id), all = cu.more.has(t.id), added = s.filter(isNew).length;
   return h('button', { type: 'button', class: 'repo', 'data-k': `cu-${t.id}`, 'aria-pressed': String(t.id === cu.pick || t.id === cu.top), title: t.title, onclick: () => choose(t.id, '') },
     h('span', { class: 'nums' }, h('strong', { class: 'one' }, t.title), cu.sort === 'status' ? people(t.who) : badge(t.list, t.status)),
-    h('span', { class: 'tags' }, h('span', { class: 'one' }, t.place), s.length > 0 && h('span', null, `${plural(s.length, 'sub ticket')}`), t.priority && h('span', { class: t.priority < 3 ? 'late' : '' }, PRIORITY[t.priority - 1][1]), t.due && h('span', { class: t.open && t.due < today() ? 'late' : '' }, `Due ${day(t.due)}`)));
+    h('span', { class: 'tags' }, h('span', { class: 'one' }, t.place), s.length > 0 && h('span', null, all ? plural(s.length, 'sub ticket') : `${plural(s.length, 'sub ticket')} of yours`), added > 0 && h('span', { class: 'fresh' }, `${added} added today`), t.priority && h('span', { class: t.priority < 3 ? 'late' : '' }, PRIORITY[t.priority - 1][1]), t.due && h('span', { class: t.open && t.due < today() ? 'late' : '' }, `Due ${day(t.due)}`)));
 }
 function drawList() {
   const f = cu.q.trim().toLowerCase(), all = tops(), hit = (t) => [t.title, t.place, t.status, t.by, ...t.who, ...t.tags].join(' ').toLowerCase().includes(f);
@@ -241,7 +244,7 @@ function drawOne() {
     if (cu.pick === t.id) { drawOne(); right.querySelector('[data-k=cu-more]').focus(); }
   });
   const fact = (name, ...kids) => h('div', { class: 'fact' }, h('span', { class: 'sub' }, name), h('div', { class: 'val' }, kids));
-  const subRow = (x) => h('div', { class: 'subrow' }, statusBox(x, { class: 'small-status' }), h('button', { type: 'button', class: 'open-sub', title: 'Open this sub ticket', 'data-k': `sub-${x.id}`, onclick: () => choose(x.id, cu.top || t.id) }, x.title), people(x.who));
+  const subRow = (x) => h('div', { class: 'subrow' }, statusBox(x, { class: 'small-status' }), h('button', { type: 'button', class: 'open-sub', title: 'Open this sub ticket', 'data-k': `sub-${x.id}`, onclick: () => choose(x.id, cu.top || t.id) }, x.title, isNew(x) && h('span', { class: 'fresh' }, 'Today')), people(x.who));
   const sides = [['comments', 'Comments', m?.comments.filter((c) => !c.reply).length ?? 0], ['text', 'Description', t.text ? 1 : 0], ['files', 'Pictures and files', m?.files.length ?? 0]];
   const side = cu.side || (m ? sides.find(([, , n]) => n)?.[0] : '') || 'comments';
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, sides.map(([k, l, n]) => h('button', { type: 'button', 'data-k': `side-${k}`, 'aria-pressed': String(k === side), onclick: () => { cu.side = k; drawOne(); right.querySelector(`[data-k=side-${k}]`).focus(); } }, k === 'text' ? l : `${l}${n ? ` ${n}` : ''}`)));

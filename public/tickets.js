@@ -1,10 +1,10 @@
 // The day's work as tickets: one lasting ticket for each product, today's new sub tickets to tick,
-// and the sub tickets that are already there. Nothing goes to ClickUp before you press Upload.
+// and the sub tickets that are already there. Nothing goes to ClickUp before you press Update.
 import { h, get, when } from './app.js';
 import { openSheet, closeSheet, list, pages } from './fit.js';
 import { post } from './desk.js';
 import { statusSelect, openTicket } from './clickup.js';
-import { localDay, dayTitle, summary } from './hud.js';
+import { localDay, dayTitle, summary, readAloud } from './hud.js';
 
 const drafts = {}; // day -> what you are editing
 const btn = (label, onclick, o = {}) => h('button', { type: 'button', class: 'more flat', ...o, onclick }, label);
@@ -16,23 +16,28 @@ const tick = (on, label, go) => { const c = h('input', { type: 'checkbox', 'aria
 const plural = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 export async function makeTickets(which, again = false) {
-  const title = 'Tickets for ClickUp', day = localDay(which);
+  const day = localDay(which), title = `${dayTitle(day)}: work update`;
   // What you changed is kept, unless the summary was written again since then.
   if (drafts[day] && !again) { const s = await post('/api/summary', { day }).catch(() => null); if (!s || s.none || s.at === drafts[day].at) return reopen(day); }
-  busy(title, 'Preparing your tickets. This can take half a minute.');
+  busy(title, 'Finding your ClickUp cards. This can take half a minute.');
   let d;
-  try { d = await post('/api/tickets/draft', { day, again }); } catch (e) { if (waiting()) openSheet(title, '', h('div', { class: 'middle-note' }, h('p', null, e.message), btn('Try again', () => makeTickets(day, again)))); return; }
-  // Work without a clear project stays unticked until you choose one.
-  drafts[day] = { ...d, pick: 0, tickets: d.tickets.map((t) => ({ ...t, on: !!(t.under || t.list), moves: {}, subs: t.subs.map((s) => ({ ...s, on: true })) })) };
+  try { d = await post('/api/tickets/draft', { day, again }); } catch (e) { if (waiting()) await plain(day, title, e.message, again); return; }
+  // Only cards that are open in ClickUp are ticked. A new ticket is never made unless you choose it.
+  drafts[day] = { ...d, pick: 0, tickets: d.tickets.map((t) => ({ ...t, on: !!d.homes.find((x) => x.id === t.under)?.open, moves: {}, subs: t.subs.map((s) => ({ ...s, on: true })) })) };
   for (const t of drafts[day].tickets) settle(drafts[day], t);
-  if (waiting()) edit(day);
+  if (waiting()) cards(day);
+}
+/** ClickUp cannot be reached: the summary alone. */
+async function plain(day, title, problem, again) {
+  const s = await post('/api/summary', { day }).catch(() => null);
+  openSheet(title, '', h('div', { class: 'summary' }, h('p', { class: 'warnbox small' }, `ClickUp: ${problem}`), pages((s?.work ?? []).map((w) => h('section', { class: 'work' }, h('h3', null, w.name), h('ul', null, w.done.map((x) => h('li', null, x.title))))), 380)), [...days(day), h('button', { type: 'button', class: 'main-btn', onclick: () => makeTickets(day, again) }, 'Try again')]);
 }
 
 /** Opens what you were editing, with the statuses ClickUp has now. */
 async function reopen(day) {
   const d = drafts[day];
   await Promise.all(Object.keys(d.there).map((id) => get(`/api/clickup/subs?id=${id}`).then((s) => { d.there[id] = s; }).catch(() => {})));
-  edit(day);
+  cards(day);
 }
 
 const homeOf = (d, t) => d.homes.find((x) => x.id === t.under);
@@ -40,19 +45,56 @@ const listOf = (d, t) => homeOf(d, t)?.list ?? t.list;
 /** Lines that continue a sub ticket which is already there change that one, instead of making a second one. */
 const linked = (d, t) => t.subs.filter((s) => s.sub && t.under && d.there[t.under]?.some((x) => x.id === s.sub));
 const fresh = (d, t) => { const old = linked(d, t); return t.subs.filter((s) => !old.includes(s)); };
+const named = (all, ...names) => names.map((n) => all.find((s) => s.name.toLowerCase() === n)).find(Boolean);
+const going = (all) => (named(all, 'in progress', 'doing', 'ongoing', 'started') ?? all[0])?.name;
+const ended = (all) => (named(all, 'done', 'complete', 'completed', 'closed', 'finished') ?? all.find(finished))?.name;
+/** Work of earlier days that is still in progress. It is finished with this update, unless you untick it. */
+const earlier = (d, t) => { const all = d.statuses[listOf(d, t)], now = all && going(all), tied = linked(d, t); return !t.under || !all ? [] : (d.there[t.under] ?? []).filter((x) => x.mine && x.status === now && x.day < d.since && !tied.some((s) => s.sub === x.id)); };
 /** Only the statuses this project has in ClickUp. Another project can have other names, so they are matched again by kind. */
 function settle(d, t) {
   const all = d.statuses[listOf(d, t)];
   if (!all) return;
-  const fit = (now, done) => (all.some((s) => s.name === now) ? now : (done ? all.find((s) => s.name.toLowerCase() === 'done') ?? all.find(finished) : all[0])?.name);
-  t.status = fit(t.status, false);
-  for (const s of t.subs) s.status = fit(s.status, s.done);
-  for (const s of linked(d, t)) if (s.done && !(s.sub in t.moves) && d.there[t.under].find((x) => x.id === s.sub).open) t.moves[s.sub] = s.status;
+  const fit = (now, none) => (all.some((s) => s.name === now) ? now : none);
+  t.status = fit(t.status, going(all));
+  for (const s of t.subs) s.status = fit(s.status, going(all));
+  // Work on a sub ticket that was not started yet starts it. Each one is suggested only once, so your own choice stays.
+  const suggest = (x, status) => { t.asked ??= {}; if (!t.asked[x.id]) { t.asked[x.id] = true; t.moves[x.id] = status; } };
+  for (const x of earlier(d, t)) suggest(x, ended(all));
+  for (const s of linked(d, t)) { const x = d.there[t.under].find((y) => y.id === s.sub); if (all.find((y) => y.name === x.status)?.type === 'open') suggest(x, going(all)); }
 }
 const moved = (d, t) => (t.under ? (d.there[t.under] ?? []).filter((x) => t.moves[x.id] && t.moves[x.id] !== x.status) : []);
 const added = (d, t) => fresh(d, t).filter((s) => s.on && s.text.trim());
 const work = (d, t) => !t.under || added(d, t).length + moved(d, t).length > 0 || t.status !== homeOf(d, t)?.status;
 const chosen = (d) => d.tickets.filter((t) => t.on && work(d, t));
+
+const days = (day) => [...new Set([localDay('today'), localDay('yesterday'), day])].map((x) => btn(dayTitle(x), () => summary(x), { 'aria-pressed': String(x === day) }));
+/** The whole day on one screen: your cards, and under each one what was done. */
+function cards(day, problem = '') {
+  const d = drafts[day], home = d.tickets.filter((t) => homeOf(d, t) || (t.on && t.list)), none = d.tickets.filter((t) => !home.includes(t));
+  const go = h('button', { type: 'button', class: 'main-btn', onclick: () => send(day, error) }), error = h('p', { class: 'bad', role: 'alert' }, problem);
+  const count = () => { const n = chosen(d).length; go.textContent = n ? `Update ${plural(n, 'card')} in ClickUp` : 'Nothing to update'; go.disabled = !n; };
+  const change = (t) => btn('Change', () => { d.pick = d.tickets.indexOf(t); edit(day); }, { class: 'linkish' });
+  const line = (t, s, box) => {
+    const old = t.under && d.there[t.under]?.find((x) => x.id === s.sub), on = old ? !!t.moves[s.sub] : s.on;
+    if (old && !on) return h('li', { class: 'in' }, h('span', { 'aria-hidden': 'true' }, '✓'), h('span', null, s.text, h('span', { class: 'sub' }, ` already in ClickUp: ${old.title === s.text ? old.status.toUpperCase() : `"${old.title}"`}`)));
+    return h('li', { class: on ? null : 'off' }, h('label', null, tick(on, s.text, (v) => { if (!old) s.on = v; else if (v) t.moves[s.sub] = s.status; else delete t.moves[s.sub]; box.replaceWith(card(t)); count(); }), h('span', null, s.text, old && h('span', { class: 'sub' }, ` starts "${old.title}"`))));
+  };
+  const card = (t) => {
+    const up = homeOf(d, t), box = h('section', { class: `work wcard${t.on ? '' : ' off'}` });
+    box.append(h('div', { class: 'wtop' }, h('label', null, tick(t.on, `Update ${up?.title ?? t.title}`, (v) => { t.on = v; box.replaceWith(card(t)); count(); }), h('h3', null, up?.title ?? t.title)), h('span', { class: 'sub' }, up ? (t.status ?? up.status).toUpperCase() : 'NEW'), change(t)),
+      ...[up && !up.open && h('p', { class: 'sub small' }, 'This card is finished in ClickUp. Tick it to open it again.')].filter(Boolean), h('ul', { class: 'wlines' }, t.subs.filter((s) => s.text.trim()).map((s) => line(t, s, box))));
+    const was = earlier(d, t), all = d.statuses[listOf(d, t)];
+    if (was.length) box.append(h('p', { class: 'wold' }, `From earlier days, now ${ended(all).toUpperCase()}:`), h('ul', { class: 'wlines' }, was.map((x) => { const on = !!t.moves[x.id] && t.moves[x.id] !== x.status; return h('li', { class: on ? null : 'off' }, h('label', null, tick(on, `Finish ${x.title}`, (v) => { if (v) t.moves[x.id] = ended(all); else delete t.moves[x.id]; box.replaceWith(card(t)); count(); }), h('span', null, x.title))); })));
+    return box;
+  };
+  const rest = none.map((t) => h('section', { class: 'work wcard nocard' }, h('div', { class: 'wtop' }, h('h3', null, t.title), h('span', { class: 'sub' }, 'NO CARD YET'), btn('Choose a card', () => { d.pick = d.tickets.indexOf(t); edit(day); }, { class: 'linkish' })), h('ul', null, t.subs.map((s) => h('li', null, s.text)))));
+  const spoken = d.tickets.map((t) => `${homeOf(d, t)?.title ?? t.title}. ${t.subs.map((s) => s.text).join('. ')}`).join('. ');
+  openSheet(`${dayTitle(day)}: work update`, 'New work goes in as IN PROGRESS. Work of earlier days is finished. Untick what is not right, then press Update.', h('div', { class: 'summary' }, error,
+    d.sent.length > 0 && h('p', { class: 'warnbox small one' }, `Already updated for this day: ${d.sent.map((s) => s.title).join(', ')}`),
+    d.tickets.length ? pages([...home.map(card), ...rest], 400) : h('p', null, d.sent.length ? 'Everything for this day is in ClickUp.' : 'There is no work to put in ClickUp for this day.')),
+  [...days(day), d.tickets.length > 0 && go, d.tickets.length > 0 && btn('Read aloud', () => readAloud(spoken)), btn('Write again', () => summary(day, true))].filter(Boolean));
+  count();
+}
 
 function edit(day, problem = '') {
   const d = drafts[day], error = h('p', { class: 'bad', role: 'alert' }, problem);
@@ -64,11 +106,11 @@ function edit(day, problem = '') {
       h('button', { type: 'button', 'aria-pressed': String(on), onclick: () => { d.pick = d.tickets.indexOf(t); draw(); } }, h('strong', null, up?.title ?? (t.title || 'No heading')),
         h('span', { class: 'sub' }, [!up && 'New ticket', !up && !t.list && 'choose a project', n && `${n} new`, m && `${m} changed`, up && !n && !m && 'nothing new'].filter(Boolean).join(' · '))));
   });
-  const count = () => { const n = chosen(d).length; go.textContent = `Upload ${plural(n, 'ticket')}`; go.disabled = !n; side.lay(); };
+  const count = () => { const n = chosen(d).length; go.textContent = `Update ${plural(n, 'card')} in ClickUp`; go.disabled = !n; side.lay(); };
   const draw = () => { d.pick = Math.min(d.pick, d.tickets.length - 1); const t = d.tickets[d.pick]; if (t) detail(one, t, d, draw, count); one.classList.toggle('off', !t?.on); count(); for (const x of one.querySelectorAll('.fitlist')) x.lay(); };
-  openSheet(`${dayTitle(day)}: tickets for ClickUp`, 'Untick what you do not want. Nothing is uploaded until you press Upload.', h('div', { class: 'summary' },
+  openSheet(`${dayTitle(day)}: tickets for ClickUp`, 'Untick what you do not want. Nothing goes to ClickUp until you press Update.', h('div', { class: 'summary' },
     d.sent.length > 0 && h('p', { class: 'warnbox small one' }, `Already uploaded for this day: ${d.sent.map((s) => s.title).join(', ')}`), error, d.tickets.length ? h('div', { class: 'tk' }, side, one) : h('p', null, 'There is no work left to make tickets from.')),
-  [go, btn('Read summary', () => summary(day)), btn('Suggest again', () => makeTickets(day, true))]);
+  [btn('Back', () => cards(day)), go, btn('Suggest again', () => makeTickets(day, true))]);
   draw();
 }
 
@@ -89,7 +131,7 @@ function detail(el, t, d, draw, count) {
   where.addEventListener('change', () => {
     const k = where.value[0], v = where.value.slice(2);
     t.under = k === 'u' ? v : null; if (k === 'l') t.list = v; else if (!k) t.list = null;
-    t.on = !!k; t.moves = {};
+    t.on = !!k; t.moves = {}; t.asked = {};
     const now = homeOf(d, t), s = d.lists.find((l) => l.id === listOf(d, t))?.space;
     // A finished ticket that gets new work is open again.
     t.status = now?.open ? now.status : d.statuses[listOf(d, t)]?.find((x) => x.name.toLowerCase() === 'in progress')?.name ?? 'in progress';
@@ -109,7 +151,7 @@ function detail(el, t, d, draw, count) {
     h('div', { class: 'tk-top' }, h('span', { class: 'sub' }, 'Goes into'), where, !up && [t.tags.map((x) => h('button', { type: 'button', class: 'chip', title: 'Remove this tag', onclick: () => { t.tags = t.tags.filter((y) => y !== x); draw(); } }, `${x} ×`)), id && tag]),
     up && !up.open && h('p', { class: 'warnbox small' }, `This ticket is finished. It goes to "${t.status}" when you upload.`),
     h('div', { class: `tk-cols${up ? ' two' : ''}` },
-      h('section', null, h('div', { class: 'tk-head' }, h('h3', null, up ? 'New sub tickets' : 'Sub tickets'), all && lines.length > 1 && every((v) => { for (const s of lines) { s.status = v; s.done = finished(all.find((x) => x.name === v)); } })), list(`tk-new-${t.key}`, [...lines, null], (s) => (s ? row(s) : h('button', { type: 'button', class: 'linkish', onclick: () => { t.subs.push({ text: '', done: true, on: true }); settle(d, t); draw(); [...el.querySelectorAll('.tk-line:not(.there) input:not([type])')].at(-1)?.focus(); } }, 'Add a line')))),
+      h('section', null, h('div', { class: 'tk-head' }, h('h3', null, up ? 'New sub tickets' : 'Sub tickets'), all && lines.length > 1 && every((v) => { for (const s of lines) { s.status = v; s.done = finished(all.find((x) => x.name === v)); } })), list(`tk-new-${t.key}`, [...lines, null], (s) => (s ? row(s) : h('button', { type: 'button', class: 'linkish', onclick: () => { t.subs.push({ text: '', done: false, on: true }); settle(d, t); draw(); [...el.querySelectorAll('.tk-line:not(.there) input:not([type])')].at(-1)?.focus(); } }, 'Add a line')))),
       up && h('section', null, h('div', { class: 'tk-head' }, h('h3', null, 'Already in this ticket'), all && old.length > 1 && every((v) => { for (const x of old) t.moves[x.id] = v; })), there ? list(`tk-old-${t.under}`, old, was, { empty: hidden ? '' : 'No sub tickets yet.' }) : h('p', { class: 'sub' }, 'Reading ClickUp…'), hidden > 0 && h('p', { class: 'sub small' }, `${plural(hidden, 'finished one')} not shown`)))].filter(Boolean));
   need(d, t, draw);
 }
@@ -120,11 +162,11 @@ async function send(day, error) {
   const body = go.map((t) => ({ key: t.key, title: t.title, under: t.under, list: t.list, tags: t.tags, status: t.status, work: t.work, subs: added(d, t).map(({ text, status, done }) => ({ text, status, done })), moves: moved(d, t).map((x) => ({ id: x.id, status: t.moves[x.id] })) }));
   busy('Uploading to ClickUp', 'Please wait. Do not close the monitor.');
   let r;
-  try { r = (await post('/api/tickets/send', { day, tickets: body })).results; } catch (e) { return edit(day, e.message); }
+  try { r = (await post('/api/tickets/send', { day, tickets: body })).results; } catch (e) { return cards(day, e.message); }
   const failed = r.filter((x) => !x.ok), good = new Set(r.filter((x) => x.ok).map((x) => x.key)), told = (x) => { const b = body.find((y) => y.key === x.key); return [!b.under && 'New ticket', b.subs.length && `${plural(b.subs.length, 'new sub ticket')}`, b.moves.length && `${b.moves.length} changed`].filter(Boolean).join(' · ') || 'Status changed'; };
   d.tickets = d.tickets.filter((t) => !good.has(t.key));
   d.sent.push(...r.filter((x) => x.ok).map(({ title, url }) => ({ title, url, at: Date.now() })));
   dispatchEvent(new Event('tickets-changed'));
-  openSheet(failed.length ? 'Some tickets were not finished' : 'Uploaded to ClickUp', `${good.size} of ${r.length} uploaded · ${when(Date.now())}`, pages(r.map((x) => h('div', { class: 'warning' }, h('strong', null, safe(x.url) ? h('a', { href: x.url, target: '_blank', rel: 'noreferrer' }, x.title) : x.title), h('p', { class: x.ok ? 'sub' : 'bad' }, x.ok ? told(x) : x.error))), 380),
-    failed.length ? [btn('Back to the tickets', () => edit(day))] : []);
+  openSheet(failed.length ? 'Some tickets were not finished' : 'Uploaded to ClickUp', `${good.size} of ${r.length} uploaded · ${when(Date.now())}`, pages(r.map((x) => h('div', { class: 'warning' }, h('strong', null, safe(x.url) ? h('a', { href: x.url, target: '_blank', rel: 'noreferrer' }, x.title) : x.title), h('p', { class: x.ok ? 'sub' : 'bad' }, x.ok ? told(x) : x.error, x.ok && x.id && [' ', btn('Show in the monitor', () => { closeSheet(); openTicket(x.id); }, { class: 'linkish' })]))), 380),
+    failed.length ? [btn('Back', () => cards(day))] : []);
 }

@@ -54,7 +54,7 @@ test('suggestions: only real lists, tags and open tickets survive', async () => 
   const line = (title) => ({ title, text: 'more words' }), work = (name, waiting = []) => ({ name, folder: 'f', done: [line('Did it')], waiting });
   const t = await j.tickets({ work: [work('A'), work('B', [line('Check it')]), work('C'), work('D')] }, p);
   assert.deepEqual(t.map((x) => [x.title, x.list, x.under, x.tags, x.status]), [['A', 'l1', null, ['ai'], 'doing'], ['B', null, null, [], 'doing'], ['C', 'l1', 'o1', [], p.mine[0].status], ['D', null, null, [], 'doing']]);
-  assert.deepEqual(t[1].subs, [{ text: 'Did it', done: true }, { text: 'Check it', done: false }]); assert.ok(!asked.includes('pk_test'));
+  assert.deepEqual(t[1].subs, [{ text: 'Did it', done: true }]); assert.ok(!asked.includes('pk_test'));
 });
 
 test('the page: a draft creates nothing, only the upload does', async () => {
@@ -99,4 +99,18 @@ test('upload: new lines, changed statuses and the main ticket, in that order, an
   const [r] = await c.send('D', [t({ status: 'done', subs: [{ text: 'New one', status: 'done' }], moves: [{ id: 's1', status: 'done' }] })]);
   assert.deepEqual([r.ok, r.id], [true, 'm1']); assert.deepEqual(f.writes.map(([m, p, b]) => [m, p, b.name ?? '', b.status, b.parent ?? '']), [['POST', '/list/l1/task', 'New one', 'done', 'm1'], ['PUT', '/task/s1', '', 'done', ''], ['PUT', '/task/m1', '', 'done', '']]);
   assert.equal(c.sentOn('D').length, r.url ? 1 : 0); assert.equal((await c.subsOf('m1')).find((s) => s.id === 's1').open, false);
+});
+
+test('a card with exactly the same name is used, and what was uploaded today does not come twice', async () => {
+  const { t } = await suggest([W('BUG-7 wrong total', ['Search'])], () => [{ work: 0, list: 0, under: 0, same: [], tags: [] }], { since: 10 }); assert.equal(t[0].under, 'm3');
+  const again = await suggest([W('Shop', ['Added search'])], () => [{ work: 0, list: 0, under: 0, same: [{ line: 0, sub: 1 }], tags: [] }], { since: 5 }); assert.match(again.asked(), /sub 1: Search/); assert.deepEqual(again.t[0].subs.map((s) => s.sub), ['s2']);
+});
+
+test('the work of a day is in progress, and is known as earlier work on the next day', async () => {
+  const f = pretend(TREE()), c = new ClickUp({ dataDir: tmp(), fetcher: f.fetcher }); await c.places();
+  const [x] = await c.check([ticket({ under: 'm1', status: 'in progress', subs: [{ text: 'New one', done: true }] })]); assert.equal(x.subs[0].status, 'in progress');
+  const day = new Date(Date.now() - 86_400_000).toDateString(), [r] = await c.send(day, [x]); assert.equal(r.ok, true); assert.equal(f.writes[0][2].status, 'in progress');
+  const p = await c.places(); await c.mine(); const homes = c.homes(p.mine), subs = await c.subsOf('m1'), mine = subs.find((s) => s.title === 'New one'), there = { m1: subs }, today = new Date().setHours(0, 0, 0, 0);
+  assert.equal(mine.day, Date.parse(day)); assert.equal(mine.mine, true); // uploaded today, but it is work of yesterday
+  assert.deepEqual((await c.unfinished(homes, there, today)).map((t) => t.id), ['m1']); assert.deepEqual(await c.unfinished(homes, { m1: [mine] }, Date.parse(day)), []); assert.deepEqual(await c.unfinished(homes, { m1: [{ ...mine, mine: false }] }, today), []);
 });

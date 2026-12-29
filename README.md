@@ -56,7 +56,7 @@ If no monitor page is open when the PC starts or wakes up, the browser opens onc
 
 ## Evening draft
 
-Every evening at 21:00 the daily summary and its ClickUp tickets are prepared, and Windows shows an alert, also when no monitor page is open. The alert carries the name Windows PowerShell, because the monitor is not an installed app. Press **Draft ready** at the top of the page to check the tickets. **Nothing is uploaded until you press Upload.**
+Every evening at 21:00 the daily summary and its ClickUp tickets are prepared, and Windows shows an alert, also when no monitor page is open. The alert carries the name Windows PowerShell, because the monitor is not an installed app. Press **Draft ready** at the top of the page to check it. **Nothing goes to ClickUp until you press Update.**
 
 Change the time or switch it off at the bottom of the plan. If the PC was off at that time, the draft is made at the next start. Days without chats, and days whose tickets you already uploaded, are skipped. If it does not work, it tries again twice, 10 minutes apart.
 
@@ -108,20 +108,26 @@ It cannot approve or answer Claude's permission requests. Those need your own pr
 
 ## Daily summary
 
-Press **Daily summary** for a work update of today or yesterday: one main ticket per project, with numbered sub tickets, and what is waiting for you. Claude writes it from your chats, so it can miss or mix up details. Summaries and ticket drafts of the last 45 days with one are kept in `data/days.json`.
+Press **Summary** for the work of today or yesterday: your ClickUp cards, and under each one the main results of the day as short sub tasks. Claude writes them from your chats, so it can miss or mix up details. Summaries of the last 45 days with one are kept in `data/days.json`.
 
-### ClickUp tickets
+- Only chats in your **work folder** count. Set it at the bottom of the day plan. Leave it empty to use all folders. Chats about this monitor are never counted.
+- Tests, checks, git work and setup on your own PC are left out.
+- What is still waiting for you is shown in the day plan. It is not sent to ClickUp.
 
-Press **Draft ready**, or **Make ClickUp tickets** in the summary. Each product keeps one lasting ticket, and the work of each day goes under it as sub tickets:
+### Updating ClickUp
 
-- On the left are the tickets. On the right are today's **new sub tickets**, and the open ones that are **already in this ticket**. Untick what you don't want, and set any status here.
-- Work that continues a sub ticket which is already there changes the status of that one, instead of making a second one. It is marked in yellow. Press **Add as new** if you want a separate one.
-- If a ticket is in the wrong place, choose another one under **Goes into**. After the upload, the monitor remembers it for the next days.
-- A new ticket is made only if none of your tickets is about that product. If its ticket is finished, it goes back to work.
+Untick what you don't want, then press **Update cards in ClickUp**. The sub tasks go under the cards that are already there:
 
-New tickets are assigned to you. Nothing is sent to ClickUp until you press **Upload**. After that, your team can see the tickets.
+- The work of a day goes in as **in progress**. With the update of a later day, it is finished (done, or closed if the project has no done). These lines are under **From earlier days**. Untick what is not finished yet. Only sub tickets that are yours or nobody's, and that are in progress, are listed.
+- A card without new work is shown too, if it still has such lines.
+- Work that continues a sub ticket which is already there does not make a second one. That one stays in progress.
+- A card that is finished in ClickUp stays unticked. Tick it to open it again.
+- Work without a card is shown as **No card yet** and is not sent. Press **Choose a card** to pick one, or to make a new ticket in a project.
+- Press **Change** to move work to another card, or to edit lines and statuses. After the update, the monitor remembers the card for the next days.
 
-If a ticket fails halfway, press upload again and it goes on where it stopped. Every status you can choose is one the project really has in ClickUp. Lists that are not for work, such as sales leads, are refused. Your ClickUp key is in `data/clickup-key`. Anyone with that key can use ClickUp as you. To change it, replace the text in that file. The list names, tags, and titles of your own tickets and their sub tickets are sent to Claude with the summary, but never the key.
+New tickets are assigned to you. Nothing is sent to ClickUp until you press **Update**. After that, your team can see the tickets.
+
+If a ticket fails halfway, press Update again and it goes on where it stopped. Every status you can choose is one the project really has in ClickUp. Lists that are not for work, such as sales leads, are refused. Your ClickUp key is in `data/clickup-key`. Anyone with that key can use ClickUp as you. To change it, replace the text in that file. The list names, tags, and titles of your own tickets and their sub tickets are sent to Claude with the summary, but never the key.
 
 Each question, summary or ticket draft is a short run of Claude's smallest model and uses a little of your Claude limit. Apart from the evening draft and the bell, nothing runs until you ask. The bell uses Claude only when there is news, at most 4 times a day for each of its two lists.
 
@@ -129,7 +135,7 @@ Each question, summary or ticket draft is a short run of Claude's smallest model
 
 **ClickUp** shows every ticket assigned to you, from all projects. They are grouped by status, with the same status names and colours as in ClickUp. Search, pick a status or project, or sort by last change, due date, priority, project, newest or name.
 
-Select a ticket to see who it is assigned to, who created it, its sub tickets, comments, description and pictures. Select a picture to enlarge it, or a sub ticket to open it. You can change a ticket's heading, status, priority, due date, tags and sub tickets here. Each change is saved in ClickUp at once; for text, when you press Enter or leave the box. **New ticket** makes one and assigns it to you. **Delete** asks first, and then removes the ticket and its sub tickets for the whole team. ClickUp keeps deleted tickets in its Trash for a while. The page reads ClickUp again every minute while it is open. To move a ticket to another project, open it in ClickUp.
+Select a ticket to see who it is assigned to, who created it, its sub tickets (newest first, with today's marked), comments, description and pictures. Select a picture to enlarge it, or a sub ticket to open it. You can change a ticket's heading, status, priority, due date, tags and sub tickets here. Each change is saved in ClickUp at once; for text, when you press Enter or leave the box. **New ticket** makes one and assigns it to you. **Delete** asks first, and then removes the ticket and its sub tickets for the whole team. ClickUp keeps deleted tickets in its Trash for a while. The page reads ClickUp again every minute while it is open. To move a ticket to another project, open it in ClickUp.
 
 **Comments:** write under the comments and press **Comment** (or Ctrl + Enter). Press **Reply** on a comment to answer it. Add files with **Attach files**, drop them on the box, or paste a screenshot. Your team sees comments at once. ClickUp does not let other programs put a file inside a comment, so the file is added to the ticket and the comment links to it. Files can be up to 100 MB, or less if your ClickUp plan allows less.
 

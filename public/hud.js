@@ -183,16 +183,14 @@ export async function summary(which, make = false) {
   try { s = await desk.post('/api/summary', { day, make }); } catch (e) { making = ''; return show('', note(e.message, go('Try again'))); }
   if (make) making = '';
   if (make && ($('#sheet').hidden || !$('#sheet .middle-note'))) { desk.tell('Your daily summary is ready. Press Daily summary to read it.', false); return; }
-  if (s.empty) return show('', note(`No Claude chats ${when === 'today' ? 'yet today' : when}.`));
+  if (s.empty) return show('', note(`No work chats ${when === 'today' ? 'yet today' : when}. Personal chats and chats about this monitor are not counted.`));
   if (s.none && s.writing) return summary(day, true);
-  if (s.none) return show('', note(`${s.error ? `The evening draft did not work: ${s.error} ` : ''}See what was done in each piece of work ${when} and what is waiting for you. This uses a little of your Claude limit.`, go('Write summary')));
-  const told = (a) => a.map((x) => `${x.title}: ${x.text}`).join('. '), subs = (a) => a.map((x) => h('li', null, h('strong', null, `${x.title}: `), x.text));
-  const spoken = [s.headline, ...s.work.map((w) => `${w.name}. ${told(w.done)}${w.waiting.length ? `. Waiting for you: ${told(w.waiting)}` : ''}`)].join('. ');
-  show(`Written by Claude at ${clock(s.at)}. It can miss or mix up details.`, h('div', { class: 'summary' }, h('p', { class: 'lead' }, s.headline), pages(s.work.map((w, i) => h('section', { class: 'work' }, h('h3', { title: w.folder }, `${i + 1}. ${w.name}`),
-    w.done.length > 0 && h('ol', null, subs(w.done)), w.waiting.length > 0 && h('div', { class: 'wait' }, h('strong', null, 'Waiting for you'), h('ul', null, subs(w.waiting))))), 440)),
-  [h('button', { type: 'button', class: 'main-btn', onclick: () => { hush(); makeTickets(day); } }, 'Make ClickUp tickets'), h('button', { type: 'button', class: 'more flat', onclick: () => { if (talking) hush(); else say(spoken, true); } }, 'Read aloud / stop'), h('button', { type: 'button', class: 'more flat', onclick: () => summary(day, true) }, 'Update')]);
+  if (s.none) return show('', note(`${s.error ? `The evening draft did not work: ${s.error} ` : ''}Get the main results of ${when === 'today' || when === 'yesterday' ? when : title} as sub tasks under your ClickUp cards. This uses a little of your Claude limit.`, go('Write summary')));
+  hush();
+  await makeTickets(day);
 }
 addEventListener('sheetclosed', hush);
+export const readAloud = (text) => { if (talking) hush(); else say(text, true); };
 
 // ---- asking Jarvis
 /** The picture shows when Jarvis is thinking. */

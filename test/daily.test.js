@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from '../server.js';
 import { openDb } from '../lib/db.js';
 import { ClickUp } from '../lib/clickup.js';
-import { Evening, daysBack, isoOf } from '../lib/evening.js';
+import { Evening, daysBack, isoOf, within } from '../lib/evening.js';
 import { Search, wordsOf, hideKeys } from '../lib/search.js';
 import { Shelf } from '../lib/shelf.js';
 import { pretend } from './fake-clickup.mjs';
@@ -31,7 +31,7 @@ test('the evening draft is made once, after the set time, and only prepares', as
   const x = make('2026-03-03T20:59');
   await x.e.step(); assert.deepEqual(x.did, []);
   x.at('2026-03-03T21:00'); await Promise.all([x.e.step(), x.e.step()]); await x.e.step();
-  assert.deepEqual(x.did, ['write 2026-03-03', 'draft 2026-03-03', 'toast Your daily summary is ready: 2 tickets are prepared. Nothing is uploaded until you press Upload.']);
+  assert.deepEqual(x.did, ['write 2026-03-03', 'draft 2026-03-03', 'toast Your daily summary is ready: 2 tickets are prepared. Nothing goes to ClickUp until you press Update.']);
   assert.deepEqual(x.e.waiting(), { day: '2026-03-03', state: 'ready', tickets: 2 }); x.e.look('2026-03-03'); assert.equal(x.e.waiting(), null);
   const again = make('2026-03-03T22:00', { dataDir: x.dataDir }); await again.e.step(); assert.deepEqual(again.did, []); // also after a restart
 });
@@ -118,4 +118,20 @@ test('over the web: summary and tickets survive a restart, and another website c
     assert.equal((await post('/api/summary', { day: 'today' }))[1].none, true); assert.equal((await get('/api/sessions')).rows[0].title, 'Cart');
   });
   assert.equal(f.writes.length, 0);
+});
+
+test('only chats in the work folder count, never personal ones or the ones about this monitor', async () => {
+  assert.deepEqual([['C:\\Work', 'c:\\work\\Shop'], ['C:\\Work', 'C:\\Work'], ['C:\\Work', 'C:\\Workshop'], ['C:\\Work', 'D:\\x'], ['C:\\Work', null]].map(([a, b]) => within(a, b)), [true, true, false, false, false]);
+  const d = dir(), claudeDir = path.join(d, 'c'), dataDir = path.join(d, 'data'), work = path.join(d, 'Work'), own = path.join(work, 'monitor'), at = Date.now(), ids = [A, B, '31111111-2222-3333-4444-555555555555'];
+  for (const x of [path.join(claudeDir, 'projects', 'p'), dataDir, own, path.join(work, 'Shop'), path.join(d, 'Hobby')]) fs.mkdirSync(x, { recursive: true });
+  [[path.join(work, 'Shop'), 'paid work'], [path.join(d, 'Hobby'), 'my hobby'], [own, 'the screen']].forEach(([cwd, text], i) => fs.writeFileSync(path.join(claudeDir, 'projects', 'p', `${ids[i]}.jsonl`), ['user', 'assistant'].map((type, n) => `${JSON.stringify({ type, uuid: `${i}${n}`, timestamp: new Date(at + n).toISOString(), sessionId: ids[i], cwd, message: { role: type, id: `m${i}`, model: 'm', usage: { output_tokens: 5 }, content: [{ type: 'text', text }] } })}\n`).join('')));
+  const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-jarvis.mjs'), app = createServer({ claudeDir, dataDir, ownDir: own, token: 'a'.repeat(64), usage: { get: async () => ({}) }, jarvisOptions: { command: process.execPath, prefix: [FAKE] } }); let notes = null;
+  const run = app.jarvis.run; app.jarvis.run = function (o) { notes = o.prompt; return run.call(this, o); };
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); await app.start(); const o = `http://127.0.0.1:${app.server.address().port}`;
+  const post = async (p, b) => { const r = await fetch(o + p, { method: 'POST', headers: { cookie: `claude_monitor=${'a'.repeat(64)}`, origin: o, 'content-type': 'application/json' }, body: JSON.stringify(b) }); return [r.status, await r.json().catch(() => null)]; };
+  try {
+    assert.equal((await post('/api/plan/settings', { folder: 'nowhere' }))[0], 400); assert.equal((await post('/api/plan/settings', { folder: work }))[1].folder, work);
+    await post('/api/summary', { day: 'today', make: true }); assert.match(notes, /paid work/); assert.doesNotMatch(notes, /my hobby|the screen/);
+    notes = null; await post('/api/plan/settings', { folder: path.join(d, 'Hobby') }); fs.rmSync(path.join(work, 'x'), { force: true }); await post('/api/summary', { day: 'today', make: true }); assert.match(notes, /my hobby/); assert.doesNotMatch(notes, /paid work/);
+  } finally { await app.stop(); }
 });

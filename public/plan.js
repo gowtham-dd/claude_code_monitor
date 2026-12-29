@@ -30,9 +30,9 @@ function ticketRow(t, board) {
 function done(p) {
   if (!p.day) return part('widow', 'Done last', '', h('p', { class: 'sub' }, 'No Claude chats in the last two weeks.'));
   const title = `Done ${p.day === localDay('yesterday') ? 'yesterday' : `on ${dayTitle(p.day)}`}`, s = p.summary;
-  const acts = h('div', { class: 'acts' }, s ? btn('Full summary', () => summary(p.day)) : h('button', { type: 'button', class: 'main-btn', disabled: p.writing, onclick: () => summary(p.day, true) }, p.writing ? 'Being written…' : 'Write summary'), s && p.tickets > 0 && !p.sent && h('button', { type: 'button', class: 'main-btn', onclick: () => makeTickets(p.day) }, `Check ${p.tickets} ${p.tickets === 1 ? 'ticket' : 'tickets'}`));
+  const acts = h('div', { class: 'acts' }, s ? !(p.tickets > 0 && !p.sent) && btn('Full summary', () => summary(p.day)) : h('button', { type: 'button', class: 'main-btn', disabled: p.writing, onclick: () => summary(p.day, true) }, p.writing ? 'Being written…' : 'Write summary'), s && p.tickets > 0 && !p.sent && h('button', { type: 'button', class: 'main-btn', onclick: () => makeTickets(p.day) }, 'Update ClickUp'));
   if (!s) return part('widow', title, 'No summary was written for this day. These chats were used:', list('plan-chats', p.chats, (c) => chatRow(c)), acts);
-  return part('widow', title, p.tickets > 0 && !p.sent ? 'The tickets for this day are prepared but not uploaded.' : '', pages([...s.work.filter((w) => w.done.length).map((w) => h('div', { class: 'plan-work' }, h('strong', null, w.name), h('ul', null, w.done.map((x) => h('li', null, x.title))))), p.later.length > 0 && h('div', { class: 'plan-work' }, h('strong', null, 'Chats used after the summary'), h('ul', null, p.later.map((c) => h('li', null, c.title))))].filter(Boolean)), acts);
+  return part('widow', title, p.tickets > 0 && !p.sent ? 'This day is prepared but not in ClickUp yet.' : '', pages([...s.work.filter((w) => w.done.length).map((w) => h('div', { class: 'plan-work' }, h('strong', null, w.name), h('ul', null, w.done.map((x) => h('li', null, x.title))))), p.later.length > 0 && h('div', { class: 'plan-work' }, h('strong', null, 'Chats used after the summary'), h('ul', null, p.later.map((c) => h('li', null, c.title))))].filter(Boolean)), acts);
 }
 function open(p) {
   const wait = (p.summary?.work ?? []).flatMap((w) => w.waiting.map((x) => ({ ...x, work: w.name.split(' – ')[0] })));
@@ -45,7 +45,8 @@ function footer(p) {
   const box = (on, label, go) => { const c = h('input', { type: 'checkbox' }); c.checked = on; c.addEventListener('change', () => go(c.checked)); return h('label', null, c, label); };
   const at = h('input', { type: 'time', 'aria-label': 'Time of the evening draft' }); at.value = s.at;
   at.addEventListener('change', () => { if (at.value) set({ at: at.value }); });
-  return h('div', { class: 'plan-foot sub' }, h('span', { class: 'plan-time' }, box(s.on, 'Prepare the daily summary and tickets every evening at', (on) => set({ on })), at), box(s.morning, 'Show this plan every morning', (morning) => set({ morning })), say);
+  const dir = h('input', { type: 'text', 'aria-label': 'Work folder', placeholder: 'all folders', value: s.folder ?? '' }); dir.addEventListener('change', () => set({ folder: dir.value }));
+  return h('div', { class: 'plan-foot sub' }, h('span', { class: 'plan-time' }, box(s.on, 'Prepare the daily summary and tickets every evening at', (on) => set({ on })), at), box(s.morning, 'Show this plan every morning', (morning) => set({ morning })), h('label', { title: 'Chats in other folders are personal and never go into the summary' }, 'Work folder', dir), say);
 }
 
 let turn = 0;
