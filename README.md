@@ -62,7 +62,22 @@ Change the time or switch it off at the bottom of the plan. If the PC was off at
 
 ## Notes (the bell)
 
-The bell at the top shows short notes, with a number when something is new:
+The bell at the top has two lists. A number shows that something important is new.
+
+### AI news
+
+New models, changes in the API docs and the most talked about stories of the last 10 days, each with a link. **Models**, **Docs** and **Hot** show only those. It reads the news of OpenAI, Anthropic, Google, Google DeepMind and Mistral, the API release notes of Claude, OpenAI, Gemini and DeepSeek, OpenRouter's list of new models of all companies, Hacker News, TechCrunch and The Verge. No API key is needed.
+
+It looks every 2 hours, and when you open it. Claude's smallest model picks what matters and writes the short text, at most 4 times a day. In between, new items appear with their own title. The text is short and can be wrong, so open the link before you count on it. You can also ask Jarvis "what is new in AI?".
+
+### Repos
+
+- **AI** and **Security:** GitHub repos that get many new stars now, with one line about what each does. They come from GitHub's trending pages and from its search for new and well-known repos.
+- **My feed:** what the people you follow on GitHub starred, and new versions of repos you starred, from the last 45 days.
+
+It looks every 6 hours. Claude's smallest model writes the short text, at most twice a day. Search results on GitHub contain fake copies of known programs, so repos with one person, no forks and no discussion are left out. That is not a safety check: look at the code before you run it. You can also ask Jarvis "which security repos are trending?".
+
+### My notes
 
 - **Free reset:** if Anthropic has announced free limit resets, who gets them, the last day, and how to use one. The monitor cannot see if your account has one left. **Check my account** opens the Claude page that shows it.
 - **Offers**, such as 2x usage: until when, and how to use them.
@@ -108,7 +123,7 @@ New tickets are assigned to you. Nothing is sent to ClickUp until you press **Up
 
 If a ticket fails halfway, press upload again and it goes on where it stopped. Every status you can choose is one the project really has in ClickUp. Lists that are not for work, such as sales leads, are refused. Your ClickUp key is in `data/clickup-key`. Anyone with that key can use ClickUp as you. To change it, replace the text in that file. The list names, tags, and titles of your own tickets and their sub tickets are sent to Claude with the summary, but never the key.
 
-Each question, summary or ticket draft is a short run of Claude's smallest model and uses a little of your Claude limit. Apart from the evening draft and the bell, nothing runs until you ask. The bell uses Claude only when there is news, at most 4 times a day.
+Each question, summary or ticket draft is a short run of Claude's smallest model and uses a little of your Claude limit. Apart from the evening draft and the bell, nothing runs until you ask. The bell uses Claude only when there is news, at most 4 times a day for each of its two lists.
 
 ## ClickUp page
 
@@ -158,7 +173,7 @@ Switch on **Alerts** and allow notifications in the browser. A pop-up appears wh
 - Jarvis and the daily summary send parts of your chats to Claude, with the same account Claude Code uses. They are not saved as chats.
 - GitHub is only read, never changed. The monitor never sees your GitHub sign-in, and keeps what it reads only in memory. If you ask Jarvis about repos, repo names, commit titles and team members' GitHub names are sent to Claude with your question.
 - **Start Claude** sends the ticket's text, comments and pictures to Claude, with the same account. Which chat and folder belong to a ticket is saved in `data/ticket-chats.json`.
-- For the bell, the monitor reads Anthropic's public help pages (support.claude.com) and the Claude Code change list on GitHub. It sends nothing about you. The notes are saved in `data/news.json`.
+- For the bell, the monitor reads Anthropic's public help pages (support.claude.com) and the Claude Code change list on GitHub. It sends nothing about you. For the AI news it reads the public pages listed above in the same way. The notes are saved in `data/news.json` and `data/ainews.json`. For the repos it reads GitHub's public trending pages, and asks GitHub through `gh` for the rest. It only reads. The list is saved in `data/repos.json`.
 - Voice is off until you turn it on, and uses only voices installed on this PC.
 - It never sees your Claude login. The page only opens on this PC and needs the private key in `data/token`. Anyone with that key can give Claude tasks on this PC, so keep it and the start link private.
 

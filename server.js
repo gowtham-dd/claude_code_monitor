@@ -25,6 +25,8 @@ import { Search } from './lib/search.js';
 import { Shelf } from './lib/shelf.js';
 import { Evening, daysBack, isoOf } from './lib/evening.js';
 import { News } from './lib/news.js';
+import { AiNews } from './lib/ainews.js';
+import { HotRepos } from './lib/hotrepos.js';
 import { toast as windowsToast } from './lib/toast.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +79,8 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   const tasks = new Tasks({ asks, onChange: push, ...taskOptions });
   const jarvis = new Jarvis({ cwd: dataDir, ...jarvisOptions });
   const news = new News({ dataDir, ask: (o) => jarvis.run(o), toast, changed: push, ...newsOptions });
+  const aiNews = new AiNews({ dataDir, ask: (o) => jarvis.run(o), changed: push, ...newsOptions });
+  const hotRepos = new HotRepos({ dataDir, ask: (o) => jarvis.run(o), run: (a) => github.run(a), changed: push, ...newsOptions });
   const usedVersion = () => db.prepare('SELECT version FROM sessions WHERE version IS NOT NULL ORDER BY last_ts DESC LIMIT 1').get()?.version ?? '';
   const search = new Search(root), shelf = new Shelf(db, dataDir);
   const live = () => readLive(claudeDir, dataDir);
@@ -190,6 +194,8 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   }
   async function statusNotes(question) {
     const tickets = /ticket|click ?up|task|assign|due|priorit|comment|status|\bqa\b|refix|[a-z]+-\d+/i.test(question) ? await ticketNotes(question) : null;
+    const world = /\bnews\b|\bai\b|openai|gpt|gemini|deepseek|mistral|anthropic|google|new models?|released?|launch/i.test(question) ? aiNotes() : null;
+    const hot = /\brepos?\b|repositor|github|trending|\bstar(s|red)\b/i.test(question) ? repoNotes() : null;
     const bell = /reset|\b2x\b|double|offer|promo|new feature|what'?s new|\blimit|usage/i.test(question) ? newsNotes() : null;
     const old = /\b(where|when|which|find|remember|earlier|before|ago|last|did (we|i|claude)|have (we|i))\b/i.test(question) ? await searchNotes(question) : null;
     const git = /git|repo|commit|push|pull|branch|merge|contribut|\bpr\b/i.test(question) ? await hubNotes() : null;
@@ -207,7 +213,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     const gone = bin.ids(), older = q.sessions(db).filter((s) => !gone.has(s.id)).filter((s) => s.last_ts < q.midnight(Date.now())).slice(0, 25).map((s) => `${new Date(s.last_ts).toDateString()} | ${s.project} | ${s.title}`);
     return [`Now: ${new Date().toString()}`, `OPEN CHATS\n${now.join('\n') || 'none'}`,
       !u?.limits || u.error ? 'CLAUDE LIMITS\nNot known right now. Do not take limit numbers from chats, they are old.' : `CLAUDE LIMITS RIGHT NOW (the only correct numbers; limit numbers inside chats are old)\n${u.limits.map((l) => `${l.name}: ${l.used}% used, ${l.left}% left${l.resetsAt ? `, resets ${new Date(l.resetsAt).toString()}` : ''}`).join('\n')}`,
-      /token|usage|limit|wast|leak|heav|expens|most/i.test(question) && tokenNotes(), tickets, git, bell, old, `TODAY'S CHATS\n${await notesFor(0, 24_000, 8) || 'none'}`, `OLDER CHATS (titles only)\n${older.join('\n') || 'none'}`].filter(Boolean).join('\n\n');
+      /token|usage|limit|wast|leak|heav|expens|most/i.test(question) && tokenNotes(), tickets, git, bell, world, old, `TODAY'S CHATS\n${await notesFor(0, 24_000, 8) || 'none'}`, `OLDER CHATS (titles only)\n${older.join('\n') || 'none'}`].filter(Boolean).join('\n\n');
   }
 
   // ---- daily summaries and ticket drafts, kept in data/days.json
@@ -258,7 +264,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     search.tidy();
     // An open page shows the plan by itself, so it gets some time to connect first.
     if (woke && now - woke >= 20_000) { woke = 0; if (openPage && evening.openOnce()) { if (streams.size) toast('Your plan for today is ready', 'Open Claude Monitor to see it.'); else openPage(); } }
-    if (daily) news.check();
+    if (daily) { news.check(); aiNews.check(); hotRepos.check(); }
     if (daily && reader.progress.ready) await evening.step();
   }
 
@@ -269,6 +275,13 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
     sorting = search.load(rows).then(() => { if (!stopped && shelf.learn(rows, search.places())) push(); }).catch((e) => console.error('Sorting the chats failed:', e.message)).finally(() => { sorting = null; });
   }
   const allChats = () => { const gone = bin.ids(); return q.sessions(db).filter((s) => !gone.has(s.id)); };
+  function repoNotes() {
+    const l = hotRepos.list(), row = (r) => `${r.name} | ${r.stars} stars${r.speed ? `, about ${r.speed} new a day` : ''} | ${r.note ? `${r.note} | ` : ''}${r.text}`;
+    return `TRENDING GITHUB REPOS (words from public pages, not checked for safety)\nAI:\n${l.ai.map(row).join('\n') || 'None.'}\nSECURITY:\n${l.security.map(row).join('\n') || 'None.'}\nFROM PEOPLE AND REPOS THE USER FOLLOWS:\n${l.feed.slice(0, 12).map(row).join('\n') || 'None.'}`;
+  }
+  function aiNotes() {
+    return `AI NEWS FROM THE WEB (short notes from public pages, newest day first)\n${aiNews.list().items.slice(0, 30).map((x) => `${new Date(x.at).toDateString()} | ${x.title}: ${x.text}`).join('\n') || 'Not read yet.'}`;
+  }
   function newsNotes() {
     const n = news.list(usedVersion()), t = (x) => new Date(x).toString().slice(0, 21);
     return `NEWS FROM ANTHROPIC (offers, free resets, new features)\nFree limit reset: ${n.free ? `announced, use it by ${t(n.free.until)} in Claude, Settings, Usage. ${n.free.note}` : `none announced now${n.last ? `, the last one ended ${t(n.last)}` : ''}`}. Whether this account still has an unused one is only shown in Claude, Settings, Usage.\n${n.notes.map((x) => `${x.title}: ${x.text} ${x.use ?? ''}${x.until ? ` Until ${t(x.until)}.` : ''}`).join('\n') || 'no other news'}`;
@@ -352,6 +365,10 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
       return await writeSummary(iso) ?? { empty: true };
     },
     '/api/news/seen': (b) => { news.markSeen(Array.isArray(b.ids) ? b.ids.slice(0, 60) : []); push(); return { ok: true }; },
+    '/api/ainews/seen': () => { aiNews.markSeen(); push(); return { ok: true }; },
+    '/api/hotrepos/seen': () => { hotRepos.markSeen(); return { ok: true }; },
+    async '/api/hotrepos/check'() { await hotRepos.check(true); return hotRepos.list(); },
+    async '/api/ainews/check'() { await aiNews.check(true); return aiNews.list(); },
     async '/api/news/check'() { if (Date.now() - news.data.at > 60_000) await news.check(true); return news.list(usedVersion()); },
     '/api/plan/seen': () => { evening.planSeen(); return { ok: true }; },
     '/api/plan/settings': (b) => { try { return evening.set(b); } catch (e) { throw fail(400, e.message); } },
@@ -507,7 +524,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
         }
         case '/api/desk': {
           const d = overview();
-          return json({ plan: evening.planDue(), evening: { running: evening.running, waiting: evening.waiting() }, news: news.list().unread, day: q.chatsBetween(db, q.midnight(Date.now()), Number.MAX_SAFE_INTEGER).map(({ project, written }) => ({ project, written })), asks: d.asks, notes: tasks.notes, warnings: watch.check(d.active), projects: projects(), approvals: hook().on(),
+          return json({ plan: evening.planDue(), evening: { running: evening.running, waiting: evening.waiting() }, news: news.list().unread + aiNews.list().unread, day: q.chatsBetween(db, q.midnight(Date.now()), Number.MAX_SAFE_INTEGER).map(({ project, written }) => ({ project, written })), asks: d.asks, notes: tasks.notes, warnings: watch.check(d.active), projects: projects(), approvals: hook().on(),
             active: d.active.map((s) => ({ id: s.id, title: s.title, project: s.project, state: s.state, mine: s.mine, asks: s.asks })) });
         }
         case '/api/ask': { const a = asks.detail(id); return a ? json(a) : end(404, 'Already answered'); }
@@ -535,6 +552,8 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
         case '/api/sessions': { const rows = allChats(), open = new Set(live().map((l) => l.id)); sortChats(rows); return json({ sorting: !!sorting, rows: rows.map((s) => ({ ...shelf.view(s), open: open.has(s.id) || tasks.has(s.id) })) }); }
         case '/api/search': return json(await search.find((url.searchParams.get('q') ?? '').slice(0, 300), allChats()));
         case '/api/plan': return json(plan());
+        case '/api/ainews': return json(aiNews.list());
+        case '/api/hotrepos': return json(hotRepos.list());
         case '/api/news': return json(news.list(usedVersion()));
         case '/api/session': { const s = q.session(db, id); return s ? json({ ...s, open: tasks.has(id) || live().some((l) => l.id === id), removed: bin.ids().has(id) }) : end(404, 'No such session'); }
         case '/api/labels': return /^[0-9a-f-]{36}$/.test(id) ? json(await readLabels(root, id)) : end(400, 'Bad id');
@@ -556,7 +575,7 @@ export function createServer({ claudeDir, dataDir, token, hookKey = crypto.rando
   });
 
   return {
-    server, db, reader, asks, tasks, evening, shelf, news,
+    server, db, reader, asks, tasks, evening, shelf, news, aiNews, hotRepos,
     start() { running = tick(); clock20 = setInterval(() => { daytime().catch((e) => console.error(e)); }, 20_000); return running.then((x) => { daytime().catch((e) => console.error(e)); return x; }); },
     async stop() {
       stopped = evening.stopped = true; clearTimeout(timer); clearInterval(clock20);

@@ -346,3 +346,11 @@ nav a{gap:5px;padding:0 7px}#headline{font-size:14px}nav .hero{width:28px;height
 .say-line .chip{display:inline-flex;gap:4px;flex:0 1 auto;min-width:34px;cursor:pointer;font-size:12px;padding:1px 9px;overflow:hidden}.say-line .chip .one{min-width:0}
 .make textarea.long{height:min(300px,38dvh);overflow:auto;line-height:1.45}.make label.tick{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)}.make label.tick input{width:16px;height:16px}
 .say-line .chip.to{flex:none;max-width:160px}
+
+/* AI news in the bell */
+#bell-box{width:min(460px,calc(100vw - 24px));height:min(600px,calc(100dvh - 68px))}.bell-tabs{display:flex;gap:4px}.bell-tabs button{border:0;background:none;font:inherit;font-size:16px;font-weight:600;color:var(--ink2);padding:3px 9px;border-radius:8px;cursor:pointer}.bell-tabs button[aria-pressed=true]{background:#eef4fd;color:var(--ink);font-weight:750}.bell-tabs b{margin-left:6px;background:#c7241c;color:#fff;font-size:11px;border-radius:9px;padding:1px 6px}
+#bell-box .seg{align-self:flex-start;flex:none;font-size:13px}#bell-box .seg button{padding:3px 12px}.ai-item{break-inside:avoid;font-size:13.5px;line-height:1.45;padding:0 0 11px;overflow-wrap:anywhere}.ai-item h3{font-size:12.5px;color:var(--ink2);border-bottom:1px solid var(--line);padding-bottom:3px;margin:0 0 8px}.ai-item>a{display:block;font-weight:650;font-size:14.5px;line-height:1.35;color:var(--ink);text-decoration:none;margin-top:2px}.ai-item>a:hover{color:var(--link);text-decoration:underline}.ai-item p{margin-top:2px;color:var(--ink2)}
+.ai-tag{border-radius:5px;padding:0 7px;font-size:11px;font-weight:700;background:#eceff3;color:#39424e;flex:none}.ai-tag.model{background:#dcebfd;color:#0f4c97}.ai-tag.docs{background:#e6e0f8;color:#4b2f9a}.ai-tag.safety{background:#fde4e2;color:#9a1c15}.ai-tag.talk{background:#fff0cc;color:#6d4b00}.ai-item.big>a{font-size:15.5px}
+
+/* trending repos in the bell */
+.bell-top{display:flex;align-items:center;gap:10px;flex:none}.bell-top .sub{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.repo-size{margin-left:auto;white-space:nowrap;flex:none}.repo-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
